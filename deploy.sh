@@ -39,11 +39,13 @@ main() {
 
   log "Pulling latest code ($BRANCH)"
   OLD_COMMIT=$(git rev-parse --short HEAD)
-  git fetch --quiet origin "$BRANCH"
+  # Two lines, not `fetch && reset`: set -e ignores a failure on the left of &&,
+  # so a failed fetch would go on to deploy the old code
+  git fetch origin
   # reset --hard (not pull --ff-only): a package-lock.json rewritten by npm on the server,
   # or any other local edit, can never block the deploy
-  git checkout --quiet "$BRANCH"
-  git reset --hard --quiet "origin/$BRANCH"
+  git checkout --quiet --force "$BRANCH"
+  git reset --hard "origin/$BRANCH"
   NEW_COMMIT=$(git rev-parse --short HEAD)
   if [[ "$OLD_COMMIT" == "$NEW_COMMIT" ]]; then
     echo "Already up to date ($NEW_COMMIT)."

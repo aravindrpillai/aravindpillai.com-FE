@@ -1,10 +1,12 @@
 /**
  * Admin panel -> Playground: ExamPrep, File Analyser and FinanceAI.
- * Each app has its own 4-digit access code and a free-trial switch. Without the code, a visitor's IP may try an
+ * ExamPrep uses the shared Google sign-in (no code, no trial): people and their daily minutes are in the Access tab.
+ * File Analyser and FinanceAI each have their own 4-digit access code and a free-trial switch. Without the code, a visitor's IP may try an
  * app for 30 minutes once a day (24 h from the trial start) (backend env: PLAYGROUND_TRIAL_MINUTES / _COOLDOWN_HOURS).
  * Resetting a trial lets that IP try again straight away.
  */
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { CheckCircle2, Dices, ExternalLink, Eye, EyeOff, Loader2, Lock, RefreshCw, RotateCcw, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -18,6 +20,7 @@ import FinanceSubmissionsCard from "./FinanceSubmissionsCard";
 interface PlaygroundApp {
   app: "examprep" | "file-analyser" | "finance";
   label: string;
+  sign_in: "account" | "code"; // account = shared Google sign-in (Access tab)
   code: string | null;
   trial_enabled: boolean;
   updated_at: string | null;
@@ -55,6 +58,25 @@ const api = {
   trials: (t: string) => panelRequest<PlaygroundTrial[]>("GET", "playground/trials/", t),
   resetTrial: (t: string, id: number) => panelRequest<null>("DELETE", `playground/trials/${id}/`, t),
 };
+
+/** An app on the shared Google sign-in: nothing to set here. */
+function AccountAppCard({ app }: { app: PlaygroundApp }) {
+  return (
+    <section className="flex flex-wrap items-center gap-3 rounded-2xl border-2 border-border bg-card px-5 py-4">
+      <div className="min-w-0 flex-1">
+        <h2 className="font-display text-xl font-bold">{app.label}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Google sign-in, no code and no free trial. Who may use it, and for how many minutes a day, is set in{" "}
+          <Link to="/admin/access" className="font-medium text-primary hover:underline">Access</Link>.
+        </p>
+      </div>
+      <a href={PATHS[app.app]} target="_blank" rel="noreferrer"
+        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+        {PATHS[app.app]} <ExternalLink size={13} />
+      </a>
+    </section>
+  );
+}
 
 function AppCard({ app, onSaved }: { app: PlaygroundApp; onSaved: (a: PlaygroundApp) => void }) {
   const { token, fail } = usePanel();
@@ -313,14 +335,15 @@ export default function PlaygroundTab() {
   return (
     <div className="space-y-6">
       <p className="text-sm text-muted-foreground">
-        Each app has its own 4-digit code. Visitors without the code can use an app free for{" "}
+        ExamPrep uses Google sign-in (Access tab). File Analyser and FinanceAI each have their own 4-digit code; visitors
+        without the code can use the app free for{" "}
         <strong className="text-foreground">{data.rules.trial_minutes} minutes</strong> per IP, once every{" "}
         <strong className="text-foreground">{data.rules.cooldown_hours} hours</strong> (counted from when the trial started). When
         an app has a code, visitors are always asked for it first, with the free trial offered below. The apps use the
         provider, key and model from the AI tab.
       </p>
       {data.apps.map((a) => (
-        <AppCard key={a.app} app={a} onSaved={onSaved} />
+        a.sign_in === "account" ? <AccountAppCard key={a.app} app={a} /> : <AppCard key={a.app} app={a} onSaved={onSaved} />
       ))}
       <FinanceSubmissionsCard />
       <TrialsTable />

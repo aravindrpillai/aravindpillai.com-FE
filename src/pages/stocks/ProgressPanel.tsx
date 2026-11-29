@@ -38,6 +38,7 @@ export default function ProgressPanel({ run, events, candidates, onOpen, collaps
   const stageIdx = STEPS.findIndex((x) => x.id === (run.status === "completed" ? "done" : s.stage));
   const title = run.kind === "single" ? `${run.symbol} analysis` : `${MARKET_META[run.market]?.label ?? run.market} scan`;
   const tokens = (x?: { input_tokens: number; output_tokens: number }) => x ? `${((x.input_tokens + x.output_tokens) / 1000).toFixed(1)}k tokens` : "";
+  const aiHint = (x?: RunStats["ai"]) => !x?.enabled ? "off" : x.failed ? `${x.failed} failed${x.calls ? ` · ${tokens(x)}` : ""}` : tokens(x);
 
   if (!expanded) {
     return (
@@ -90,10 +91,12 @@ export default function ProgressPanel({ run, events, candidates, onOpen, collaps
         <Counter label="Unique stories" value={s.articles.unique} />
         <Counter label="Stocks extracted" value={s.stocks_extracted} />
         {HORIZONS.map((h) => <Counter key={h.id} label={`${h.label} candidates`} value={s.candidates[h.id] ?? 0} />)}
-        <Counter label="Claude calls" value={s.ai.calls} hint={s.ai.enabled ? tokens(s.ai) : "off"} />
-        <Counter label="ChatGPT calls" value={s.openai?.calls ?? 0} hint={s.openai?.enabled ? tokens(s.openai) : "off"} />
+        <Counter label="Claude calls" value={s.ai.calls} hint={aiHint(s.ai)} />
+        <Counter label="ChatGPT calls" value={s.openai?.calls ?? 0} hint={aiHint(s.openai)} />
         <Counter label="Picks" value={s.picks} />
       </div>
+      <AiProblem label="Claude" ai={s.ai} />
+      <AiProblem label="ChatGPT" ai={s.openai} />
       <LearningLine stats={s} />
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -142,6 +145,19 @@ function Counter({ label, value, hint }: { label: string; value: number; hint?: 
       <div className="text-xl font-semibold tabular-nums">{value ?? 0}</div>
       {hint && <div className="text-[11px] text-muted-foreground">{hint}</div>}
     </div>
+  );
+}
+
+/** Says out loud when a reviewer did not take part, so "0 calls" is never unexplained. */
+function AiProblem({ label, ai }: { label: string; ai?: RunStats["ai"] }) {
+  if (!ai) return null;
+  const text = !ai.enabled ? (ai.reason ? `${label} did not take part: ${ai.reason}` : "")
+    : ai.failed ? `${ai.failed} ${label} review${ai.failed === 1 ? "" : "s"} failed: ${ai.last_error ?? ""}` : "";
+  if (!text) return null;
+  return (
+    <p className="flex gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /><span className="min-w-0 break-words">{text}</span>
+    </p>
   );
 }
 

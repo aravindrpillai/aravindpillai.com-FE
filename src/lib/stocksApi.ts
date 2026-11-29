@@ -1,10 +1,9 @@
 /**
- * Client for the backend `stocks` app (arp/stocks/...). Every call sends the `token` header: a session
- * token from `login` for a user created in the admin panel (/admin/stocks), which can expire. There is no
- * owner password — the owner is a user with "Owner" ticked.
+ * Client for the backend `stocks` app (arp/stocks/...). Every call sends the `token` header: the shared Google
+ * sign-in session (lib/accessApi). Anyone with a Google account may use Stocks within their daily minutes; the admin
+ * panel -> Access manages that. There is no owner password — the owner is a user with "Stocks owner" ticked.
  */
 const BASE: string = import.meta.env.VITE_API_BASE_URL; // e.g. http://localhost:8000/arp/
-const TOKEN_KEY = "stocks_token";
 
 export type Horizon = "intraday" | "swing" | "long_term";
 export type Market = "US" | "CA" | "IN";
@@ -44,8 +43,8 @@ export interface RunStats {
   candidates: Record<Horizon, number>;
   queue: { pending: number; in_progress: number; completed: number; failed: number; retried: number; published: number };
   stock_stages: Partial<Record<StockStage, number>>;
-  ai: { enabled: boolean; reason: string; model?: string; calls: number; input_tokens: number; output_tokens: number };
-  openai?: { enabled: boolean; reason: string; model?: string; calls: number; input_tokens: number; output_tokens: number };
+  ai: { enabled: boolean; reason: string; model?: string; calls: number; failed?: number; last_error?: string; input_tokens: number; output_tokens: number };
+  openai?: { enabled: boolean; reason: string; model?: string; calls: number; failed?: number; last_error?: string; input_tokens: number; output_tokens: number };
   learning?: Partial<Record<Horizon, Learning>>;
   picks: number;
   errors: { at: string; message: string; ticker: string }[];
@@ -569,13 +568,29 @@ export interface StocksConfig {
   executor: string;
   active_runs: Run[];
   session: StocksSession;
+  premarket?: PremarketOverview;
 }
 
 export interface StocksSession {
   kind: "user";
-  username: string;
+  username: string;               // the user's email address
   is_owner: boolean;              // ticked in admin panel -> Stocks; unlocks deleting runs + learning decisions
   expires_at: string | null;
+  email?: string;                 // "" when the username is not an email address
+  email_markets?: Market[];       // pre-market picks emailed for these markets
+}
+
+/** Automatic scan 1 h before each market opens; its picks are emailed to registered users. */
+export interface PremarketOverview {
+  enabled: boolean;
+  lead_minutes: number;
+  markets: { market: Market; session: string | null; due_at: string | null; open_at: string | null }[];
+}
+
+export interface PremarketSubscription {
+  email: string;
+  email_markets: Market[];
+  premarket: PremarketOverview;
 }
 
 export class StocksHttpError extends Error {
@@ -588,22 +603,12 @@ export class StocksHttpError extends Error {
   }
 }
 
-// ---------------------------------------------------------------- token
-export function readStocksToken(): string {
-  try {
-    return localStorage.getItem(TOKEN_KEY) || "";
-  } catch {
-    return "";
-  }
-}
+// ---------------------------------------------------------------- session ended
+/** Fired on any 401 (session ended, Stocks taken away, or today's minutes used up); StocksPage shows the sign-in. */
+export const ACCESS_ENDED_EVENT = "stocks:access-ended";
 
-export function storeStocksToken(token: string) {
-  try {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
-  } catch {
-    /* storage unavailable */
-  }
+export function notifyAccessEnded() {
+  window.dispatchEvent(new Event(ACCESS_ENDED_EVENT));
 }
 
 // ---------------------------------------------------------------- REST
@@ -619,13 +624,12 @@ async function request<T>(method: string, path: string, token: string, body?: un
     throw new StocksHttpError(0, "Could not reach the server.");
   }
   const json = await resp.json().catch(() => null);
+  if (resp.status === 401) notifyAccessEnded();
   if (!resp.ok) throw new StocksHttpError(resp.status, json?.messages?.[0] || `Request failed (${resp.status})`, json?.data);
   return (json?.data ?? null) as T;
 }
 
 export const stocksApi = {
-  login: (username: string, password: string) =>
-    request<{ token: string; session: StocksSession }>("POST", "stocks/login/", "", { username, password }),
   config: (token: string) => request<StocksConfig>("GET", "stocks/config/", token),
   runs: (token: string, market?: Market) => request<RunSummary[]>("GET", `stocks/runs/${market ? `?market=${market}` : ""}`, token),
   start: (token: string, body: { market: Market; kind: RunKind; symbol?: string; position?: Position }) => request<Run>("POST", "stocks/runs/", token, body),
@@ -639,6 +643,9 @@ export const stocksApi = {
   remove: (token: string, id: number) => request<null>("DELETE", `stocks/runs/${id}/`, token),
   events: (token: string, id: number, after = 0) => request<PipelineEvent[]>("GET", `stocks/runs/${id}/events/?after=${after}`, token),
   candidate: (token: string, id: number) => request<Candidate>("GET", `stocks/candidates/${id}/`, token),
+  subscription: (token: string) => request<PremarketSubscription>("GET", "stocks/subscription/", token),
+  setSubscription: (token: string, email_markets: Market[]) =>
+    request<PremarketSubscription>("PUT", "stocks/subscription/", token, { email_markets }),
 };
 
 // ---------------------------------------------------------------- live progress (SSE over fetch: EventSource cannot send headers)
@@ -663,7 +670,10 @@ export async function followRun(
   for (let attempt = 0; attempt < 30 && !signal.aborted; attempt++) {
     try {
       const resp = await fetch(`${BASE}stocks/runs/${runId}/stream/?after=${lastId}`, { headers: { token }, signal });
-      if (resp.status === 401) throw new StocksHttpError(401, "Wrong password");
+      if (resp.status === 401) {
+        notifyAccessEnded();
+        throw new StocksHttpError(401, "Your session ended");
+      }
       if (!resp.ok || !resp.body) throw new Error(`stream failed (${resp.status})`);
       const reader = resp.body.getReader();
       const decoder = new TextDecoder();

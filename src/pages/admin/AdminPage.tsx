@@ -1,7 +1,7 @@
 /**
  * /admin — one place to manage the whole site.
  *
- *   Overview · Anonymous · QuickChat · Notepad · Stocks · AI
+ *   Overview · Anonymous · Get in Touch · QuickChat · Notepad · Access · AI
  *
  * Protected by ADMIN_PANEL_PW (backend env file). QuickChat additionally asks for its own
  * admin password (QCHAT_ADMIN_PW) because chat management keeps its own endpoints.
@@ -9,8 +9,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import {
-  ArrowLeft, Bot, Home, LayoutDashboard, Loader2, Lock, LogOut, MessageSquare, NotebookPen, SettingsIcon, ShieldCheck,
-  Sparkles, TrendingUp, UserRound,
+  ArrowLeft, Bot, Home, KeyRound, LayoutDashboard, Loader2, Lock, LogOut, Mail, MessageSquare, NotebookPen, SettingsIcon, ShieldCheck,
+  Sparkles, UserRound,
   ShieldBan,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -20,9 +20,10 @@ import { PanelHttpError, panelApi, readPanelToken, storePanelToken } from "@/lib
 import { PanelContext } from "./context";
 import OverviewTab from "./OverviewTab";
 import AnonymousTab from "./AnonymousTab";
+import ContactTab from "./ContactTab";
 import QChatTab from "./QChatTab";
 import NotepadTab from "./NotepadTab";
-import StocksUsersTab from "./StocksUsersTab";
+import AccessTab from "./AccessTab";
 import AISettingsTab from "./AISettingsTab";
 import PlaygroundTab from "./PlaygroundTab";
 import BlockedIPsTab from "./BlockedIPsTab";
@@ -31,12 +32,13 @@ import BlockedIPsTab from "./BlockedIPsTab";
 const TABS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard, blurb: "Everything at a glance" },
   { id: "anonymous", label: "Anonymous", icon: UserRound, blurb: "Messages people sent you" },
+  { id: "contact", label: "Get in Touch", icon: Mail, blurb: "Messages from the home page contact form" },
   { id: "qchat", label: "Maintenance", icon: SettingsIcon, blurb: "Server Settings" },
   { id: "notepad", label: "Notepad", icon: NotebookPen, blurb: "All textboxes" },
-  { id: "stocks", label: "Stocks", icon: TrendingUp, blurb: "Who can use /stocks, and until when" },
+  { id: "access", label: "Access", icon: KeyRound, blurb: "Google sign-in for Stocks, Fact Check, Exam Prep, Resolver: apps and daily minutes per person" },
   { id: "ai", label: "AI", icon: Bot, blurb: "API keys and models for every app" },
   { id: "blocked", label: "Blocked IPs", icon: ShieldBan, blurb: "Who got blocked for wrong passwords, and everything known about them" },
-  { id: "playground", label: "Playground", icon: Sparkles, blurb: "ExamPrep, File Analyser, FinanceAI: access codes and free trials" },
+  { id: "playground", label: "Playground", icon: Sparkles, blurb: "File Analyser, FinanceAI: access codes and free trials (ExamPrep: Access)" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -240,9 +242,10 @@ export default function AdminPage() {
             </header>
             {active === "overview" && <OverviewTab />}
             {active === "anonymous" && <AnonymousTab />}
+            {active === "contact" && <ContactTab />}
             {active === "qchat" && <QChatTab />}
             {active === "notepad" && <NotepadTab />}
-            {active === "stocks" && <StocksUsersTab />}
+            {active === "access" && <AccessTab />}
             {active === "ai" && <AISettingsTab />}
             {active === "playground" && <PlaygroundTab />}
             {active === "blocked" && <BlockedIPsTab />}

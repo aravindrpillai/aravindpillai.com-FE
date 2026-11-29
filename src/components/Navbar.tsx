@@ -6,15 +6,16 @@ import { Menu, X } from "lucide-react";
 const LINKS = [
   { href: "#about", label: "About" },
   { href: "#playground", label: "Playground" },
+  { href: "/chronicle", label: "Chronicle" }, // fact-checked search (pages/chronicle)
   { href: "#contact", label: "Contact" },
 ];
 
 const BRAND = ["Aravind", "Ramachandran", "Pillai"];
 
-export const Brand = ({ className = "" }: { className?: string }) => {
+export const Brand = ({ className = "", href = "#top" }: { className?: string; href?: string }) => {
   const reduce = useReducedMotion();
   return (
-    <a href="#top" className={`group inline-flex items-baseline font-display font-bold tracking-tight ${className}`} aria-label="Aravind Ramachandran Pillai, home">
+    <a href={href} className={`group inline-flex items-baseline font-display font-bold tracking-tight ${className}`} aria-label="Aravind Ramachandran Pillai, home">
       {BRAND.map((part, i) => (
         <motion.span
           key={part}
@@ -37,14 +38,20 @@ export const Brand = ({ className = "" }: { className?: string }) => {
   );
 };
 
-const Navbar = () => {
-  // Hidden while the hero fills the screen; slides in once the user has scrolled most of the way past it.
-  const [visible, setVisible] = useState(false);
+/**
+ * `page` = used on a page other than the home page (e.g. the app sign-in pages): always shown, the brand goes home
+ * and the section links point at the home page ("/#about").
+ */
+const Navbar = ({ page = false }: { page?: boolean }) => {
+  // Home: hidden while the hero fills the screen; slides in once the user has scrolled most of the way past it.
+  const [visible, setVisible] = useState(page);
   const [open, setOpen] = useState(false);
   const { scrollYProgress } = useScroll();
   const progress = useSpring(scrollYProgress, { stiffness: 120, damping: 25, mass: 0.3 });
+  const links = page ? LINKS.map((l) => ({ ...l, href: l.href.startsWith("#") ? `/${l.href}` : l.href })) : LINKS;
 
   useEffect(() => {
+    if (page) return;
     const onScroll = () => {
       const show = window.scrollY > window.innerHeight * 0.75;
       setVisible(show);
@@ -57,7 +64,7 @@ const Navbar = () => {
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
     };
-  }, []);
+  }, [page]);
 
   return (
     <motion.header
@@ -70,10 +77,10 @@ const Navbar = () => {
     >
       <nav className="mx-auto flex h-14 max-w-6xl items-center justify-between px-6">
         {/* remount on each reveal so the name plays its drop-in animation every time the bar appears */}
-        <Brand key={visible ? "shown" : "hidden"} className="text-lg sm:text-xl" />
+        <Brand key={visible ? "shown" : "hidden"} href={page ? "/" : "#top"} className="text-lg sm:text-xl" />
 
         <ul className="hidden items-center gap-1 sm:flex">
-          {LINKS.map((l) => (
+          {links.map((l) => (
             <li key={l.href}>
               <a
                 href={l.href}
@@ -114,7 +121,7 @@ const Navbar = () => {
             exit={{ height: 0, opacity: 0 }}
             className="overflow-hidden border-b border-border bg-background/95 px-6 backdrop-blur-xl sm:hidden"
           >
-            {LINKS.map((l, i) => (
+            {links.map((l, i) => (
               <motion.li key={l.href} initial={{ x: -16, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ delay: 0.05 * i }}>
                 <a href={l.href} onClick={() => setOpen(false)} className="block py-3 font-medium text-foreground/90">
                   {l.label}

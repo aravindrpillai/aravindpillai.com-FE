@@ -11,6 +11,7 @@ import Photos from "./pages/Photos";
 import NotFound from "./pages/NotFound";
 import Anonymous from "./pages/anonymous/Anonymous";
 import QChatV3 from "./pages/qchat/QChatV3";
+import QChatFiles from "./pages/qchat/QChatFiles";
 import TextBoxPage from "./pages/textbox/Index";
 import CAA from "./pages/CAA";
 import Beneva from "./pages/Beneva";
@@ -25,6 +26,13 @@ import FileAnalyserUpload from "./pages/playground/fileanalyser/Upload";
 import FileAnalyserChat from "./pages/playground/fileanalyser/Chat";
 import FinanceQuestions from "./pages/playground/finance/Questions";
 import FinanceSummary from "./pages/playground/finance/Summary";
+import ChronicleHome from "./pages/chronicle/ChronicleHome";
+import ChronicleSearch from "./pages/chronicle/SearchPage";
+import ChronicleEvent from "./pages/chronicle/EventPage";
+import ChronicleItem from "./pages/chronicle/ItemPage";
+import ChronicleEntity from "./pages/chronicle/EntityPage";
+import ChronicleInbox from "./pages/chronicle/InboxPage";
+import GoogleCallbackPage from "./pages/auth/GoogleCallbackPage";
 
 // Resolver (AI conflict resolution) is DISABLED for now (code kept in src/pages/resolver).
 // To re-enable: uncomment this, the react import above and the /resolver route below.
@@ -40,6 +48,8 @@ const App = () => (
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<Index />} />
+          {/* Shared Google sign-in (Stocks, Fact Check, Exam Prep): Google sends the browser back here */}
+          <Route path="/auth/google/callback" element={<GoogleCallbackPage />} />
           <Route path="/blog" element={<Blog />} />
           <Route path="/videos" element={<Videos />} />
           <Route path="/photos" element={<Photos />} />
@@ -95,10 +105,21 @@ const App = () => (
             <Route path="summary/:sessionId" element={<FinanceSummary />} />
           </Route>
 
+          {/* Chronicle: fact-checked archive of religion / politics / history with Google-style search.
+              Search is public; /chronicle/inbox (uploads, review, costs) uses the admin panel password.
+              Backend: Django `chronicle` app (arp/chronicle/). */}
+          <Route path="/chronicle" element={<ChronicleHome />} />
+          <Route path="/chronicle/search" element={<ChronicleSearch />} />
+          <Route path="/chronicle/event/:slug" element={<ChronicleEvent />} />
+          <Route path="/chronicle/item/:id" element={<ChronicleItem />} />
+          <Route path="/chronicle/entity/:id" element={<ChronicleEntity />} />
+          <Route path="/chronicle/inbox" element={<ChronicleInbox />} />
+
 
 
           {/* Quick Chat */}
           <Route path="/qchat/:name/:sender" element={<QChatV3 />} />
+          <Route path="/qchatfiles/:name/:sender" element={<QChatFiles />} />
           <Route path="/caa" element={<CAA />} />
           <Route path="/beneva" element={<Beneva />} />
 

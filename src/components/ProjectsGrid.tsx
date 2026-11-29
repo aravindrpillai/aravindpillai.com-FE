@@ -8,10 +8,10 @@ import {
   useTransform,
   type Variants,
 } from "framer-motion";
-import { ArrowUpRight, FileSearch, GraduationCap, LineChart, Wallet, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, FileSearch, GraduationCap, Landmark, LineChart, Wallet, type LucideIcon } from "lucide-react";
 
 /**
- * Project cards on the home page (inside the AI section): Stocks, FinanceAI, File Analyser and ExamPrep.
+ * Project cards on the home page (inside the AI section): Chronicle, Stocks, FinanceAI, File Analyser and ExamPrep.
  * Every card links to a route in this site and opens it in a new tab.
  */
 interface Project {
@@ -27,9 +27,23 @@ interface Project {
   /** Two HSL colours for the card's accent gradient. */
   from: string;
   to: string;
+  /** Spans both columns (featured). */
+  wide?: boolean;
 }
 
 export const PROJECTS: Project[] = [
+  {
+    title: "Chronicle",
+    tagline: "Fact-checked history, searchable",
+    description: "Search events, people and claims from religion, politics and history. Every answer is built from many sources, fact-checked by two independent AIs and cited line by line.",
+    tags: ["Search", "Fact-checks", "Timelines", "Cited sources"],
+    icon: Landmark,
+    href: "/chronicle",
+    access: "Free to search",
+    from: "35 85% 50%",
+    to: "12 75% 55%",
+    wide: true,
+  },
   {
     title: "Stocks",
     tagline: "News in, top picks out",
@@ -201,7 +215,7 @@ function ProjectCard({ project, index }: { project: Project; index: number }) {
   );
 
   return (
-    <motion.li variants={card} className="h-full list-none">
+    <motion.li variants={card} className={`h-full list-none ${project.wide ? "md:col-span-2" : ""}`}>
       <a
         href={project.href}
         target="_blank"

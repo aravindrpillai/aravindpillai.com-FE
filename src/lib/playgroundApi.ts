@@ -1,19 +1,25 @@
 /**
  * Client for the backend `playground` app (arp/playground/...): ExamPrep, File Analyser and FinanceAI.
  *
- * Each app is opened with its own 4-digit code (admin panel -> Playground) or a free trial: 30 minutes per IP,
- * then a 24-hour wait. Both return a session token for that app only; it is kept in localStorage per app and
- * sent in the `token` header. A 401 means the session ended (trial over, code changed) -> show the gate again.
+ * All three apps use the shared Google sign-in (lib/accessApi; daily minutes per person, admin panel -> Access)
+ * and have no code or trial. An app outside ACCOUNT_APPS would be opened with its own 4-digit code (admin panel -> Playground)
+ * or a free trial: 30 minutes per IP, then a 24-hour wait; that token is kept in localStorage per app.
+ * Every call sends the token in the `token` header. A 401 means the session ended -> show the gate again.
  */
 const BASE: string = import.meta.env.VITE_API_BASE_URL; // e.g. http://localhost:8000/arp/
 
 export type PlaygroundAppId = "examprep" | "file-analyser" | "finance";
-export type SessionMode = "code" | "trial";
+export type SessionMode = "code" | "trial" | "account";
+
+/** Apps on the shared Google sign-in (no code, no trial). Must match the backend registry's "access_app". */
+export const ACCOUNT_APPS: PlaygroundAppId[] = ["examprep", "file-analyser", "finance"];
+export const usesAccount = (app: PlaygroundAppId) => ACCOUNT_APPS.includes(app);
 export type TrialState = "available" | "active" | "cooldown" | "disabled";
 
 export interface AppStatus {
   app: PlaygroundAppId;
   label: string;
+  sign_in: "account" | "code"; // account = shared Google sign-in
   code_set: boolean;
   trial: {
     enabled: boolean;

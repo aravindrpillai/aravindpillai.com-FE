@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  BarChart3, History, Loader2, Lock, LogOut, Moon, Play, Square, Sun, Target, Trash2, TrendingUp,
+  BarChart3, Cpu, Globe2, History, Loader2, LogOut, Moon, Play, Square, Sun, Target, Trash2, TrendingUp,
 } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
-  StocksHttpError, followRun, readStocksToken, stocksApi, storeStocksToken,
+  ACCESS_ENDED_EVENT, StocksHttpError, followRun, stocksApi,
   type CandidateStage, type Market, type PipelineEvent, type Position, type Run, type RunDetail, type RunKind, type RunSummary, type StocksConfig,
 } from "@/lib/stocksApi";
+import AccessSignIn from "@/components/AccessSignIn";
+import AccessLayout, { type AccessFeature } from "@/components/AccessLayout";
+import SiteFrame from "@/components/SiteFrame";
+import { readAccessToken, signOutEverywhere } from "@/lib/accessApi";
+import EmailAlerts from "./EmailAlerts";
 import ProgressPanel, { RunBadge } from "./ProgressPanel";
 import ResultsPanel from "./ResultsPanel";
 import StockDrawer from "./StockDrawer";
@@ -71,71 +76,41 @@ function Logo() {
 }
 
 // ---------------------------------------------------------------- sign-in
+const STOCK_FEATURES: AccessFeature[] = [
+  { icon: Cpu, title: "Native engine + Claude + ChatGPT", text: "A quantitative screen finds candidates; two AI models review them independently." },
+  { icon: Globe2, title: "US, Canada and India", text: "Run research on any of the three markets and compare past runs." },
+  { icon: Target, title: "Tracker and email picks", text: "Follow how past picks performed and get pre-market picks by email." },
+];
+
 function Gate({ onUnlock, notice }: { onUnlock: (token: string, cfg: StocksConfig) => void; notice?: string }) {
-  const [username, setUsername] = useState("");
-  const [pw, setPw] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [blocked, setBlocked] = useState(false);
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
+  const [key, setKey] = useState(0);
+  const open = async (token: string) => {
     setError("");
     try {
-      // Everyone, the owner included, signs in with a user created in the admin panel.
-      const token = (await stocksApi.login(username.trim().toLowerCase(), pw)).token;
-      const cfg = await stocksApi.config(token);
-      storeStocksToken(token);
-      onUnlock(token, cfg);
+      onUnlock(token, await stocksApi.config(token));
     } catch (err) {
-      const data = err instanceof StocksHttpError ? (err.data as { attempts_left?: number; blocked?: boolean } | null) : null;
-      if (data?.blocked) {
-        setBlocked(true);
-        setError((err as Error).message);
-      } else if (err instanceof StocksHttpError && err.status === 401) {
-        const left = data?.attempts_left;
-        setError(`Wrong username or password.${left !== undefined
-          ? left > 0 ? ` ${left} more wrong attempt${left === 1 ? "" : "s"} allowed before this IP is blocked.`
-            : " One more wrong password will block this IP."
-          : ""}`);
-      } else setError((err as Error).message);
-    } finally {
-      setBusy(false);
+      // 401: the session ended in between (app taken away, or today's minutes used up): show the panel again.
+      setError(err instanceof StocksHttpError && err.status === 401 ? "" : (err as Error).message);
+      setKey((k) => k + 1);
     }
   };
-  const input = "h-11 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20";
   return (
-    <main className="flex min-h-[100dvh] items-center justify-center bg-background px-4 py-10">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 flex justify-center"><Logo /></div>
-        <form onSubmit={submit} className="rounded-xl border border-border bg-card p-6 shadow-soft sm:p-7">
-          <div className="mb-5 flex items-center gap-2">
-            <Lock className="h-4 w-4 text-muted-foreground" />
-            <h1 className="text-base font-semibold">Sign in</h1>
-          </div>
-          <p className="-mt-3 mb-5 text-xs text-muted-foreground">Native engine · Claude · ChatGPT → one ranked decision</p>
-          {notice && <p className="mb-3 rounded-lg bg-muted px-3 py-2 text-sm">{notice}</p>}
-          <label className="mb-1 block text-xs font-medium text-muted-foreground" htmlFor="su">Username</label>
-          <input id="su" autoFocus value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username"
-            autoCapitalize="none" className={cx(input, "mb-3")} />
-          <label className="mb-1 block text-xs font-medium text-muted-foreground" htmlFor="sp">Password</label>
-          <input id="sp" type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" className={input} />
-          {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
-          <button disabled={!username.trim() || !pw || busy || blocked}
-            className="mt-5 h-11 w-full rounded-lg bg-primary text-sm font-semibold text-primary-foreground transition hover:opacity-90 disabled:opacity-50">
-            {busy ? "Checking…" : "Sign in"}
-          </button>
-        </form>
-        <div className="mt-4 rounded-xl border border-dashed border-border px-4 py-3 text-center">
-          <p className="text-sm font-medium">Looking for the free trial? 🙂</p>
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            Lovely idea. Every run has two AI models read the entire market's news, and my bank account has politely asked
-            me to stop being so generous. So Stocks is invite-only. If you'd like an account, ask me nicely and I'll
-            think about it.
-          </p>
-        </div>
-      </div>
-    </main>
+    <SiteFrame>
+      <AccessLayout
+        icon={BarChart3}
+        name="Stocks"
+        eyebrow="Research desk"
+        headline="Three opinions, one ranked decision."
+        description="Stocks screens a market with its own scoring engine, then asks Claude and ChatGPT to review the shortlist. The three views are combined into one ranked list, with the reasoning behind every pick."
+        features={STOCK_FEATURES}
+        cardSubtitle="Pick up where you left off, or start a new research run."
+      >
+        {notice && <p className="mb-4 rounded-lg bg-muted px-3 py-2 text-sm">{notice}</p>}
+        <AccessSignIn key={key} app="stocks" appLabel="Stocks" onReady={(s) => open(s.token)} />
+        {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
+      </AccessLayout>
+    </SiteFrame>
   );
 }
 
@@ -149,18 +124,21 @@ export default function StocksPage() {
 
   useEffect(() => {
     document.title = "Stocks";
-    const saved = readStocksToken();
+    const saved = readAccessToken();  // the shared Google sign-in
     if (!saved) return setBooting(false);
     stocksApi.config(saved)
       .then((cfg) => { setToken(saved); setConfig(cfg); })
-      .catch(() => storeStocksToken(""))
+      .catch(() => { /* ended, no Stocks, or today's minutes used: the sign-in panel explains */ })
       .finally(() => setBooting(false));
   }, []);
 
   if (booting) return <div className="flex min-h-[100dvh] items-center justify-center bg-background"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
   if (!token || !config) return <Gate notice={gateNotice} onUnlock={(t, c) => { setGateNotice(""); setToken(t); setConfig(c); }} />;
   return <Dashboard token={token} config={config} dark={dark} toggleDark={toggleDark}
-    onLogout={(why) => { storeStocksToken(""); setToken(""); setConfig(null); setGateNotice(why || ""); }} />;
+    onLogout={(why) => {
+      if (!why) signOutEverywhere();  // the Sign out button; an expiry / ended session is explained by the panel
+      setToken(""); setConfig(null); setGateNotice(why || "");
+    }} />;
 }
 
 type View = "analysis" | "tracker";
@@ -170,6 +148,13 @@ function Dashboard({ token, config, onLogout, dark, toggleDark }: {
 }) {
   const session = config.session;
   const isOwner = !!session?.is_owner;
+
+  // Any 401 (session ended, Stocks taken away, today's minutes used up): back to the sign-in panel, which says why.
+  useEffect(() => {
+    const ended = () => onLogout("Your session ended.");
+    window.addEventListener(ACCESS_ENDED_EVENT, ended);
+    return () => window.removeEventListener(ACCESS_ENDED_EVENT, ended);
+  }, [onLogout]);
 
   // A user created in the admin panel is signed out the moment their access expires.
   useEffect(() => {
@@ -337,6 +322,7 @@ function Dashboard({ token, config, onLogout, dark, toggleDark }: {
           <Segmented ariaLabel="View" value={view} onChange={setView} options={viewOptions} size="sm" className="hidden md:inline-flex" />
           <div className="ml-auto flex items-center gap-1.5">
             <ProviderStatus config={config} />
+            <EmailAlerts token={token} config={config} />
             <button onClick={toggleDark} title={dark ? "Light mode" : "Dark mode"} aria-label="Toggle dark mode"
               className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground">
               {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
@@ -440,7 +426,7 @@ function ProviderStatus({ config }: { config: StocksConfig }) {
   const items = [
     { label: "Native", on: true, title: "Native engine: ~70 indicators + backtest" },
     { label: "Claude", on: config.claude.enabled, title: config.claude.enabled ? `Claude ${config.claude.model}` : "Claude is off" },
-    { label: "ChatGPT", on: !!config.openai?.enabled, title: config.openai?.enabled ? `ChatGPT ${config.openai.model}` : "ChatGPT is off (no key in the admin panel)" },
+    { label: "ChatGPT", on: !!config.openai?.enabled, title: config.openai?.enabled ? `ChatGPT ${config.openai.model}` : "ChatGPT is off (OPENAI_API_KEY in the env file is missing or not an OpenAI key)" },
   ];
   return (
     <div className="mr-1 hidden items-center gap-3 rounded-lg border border-border px-2.5 py-1.5 xl:flex">

@@ -16,6 +16,7 @@ export default {
       fontFamily: {
         display: ["var(--font-display)", "serif"],
         body: ["var(--font-body)", "sans-serif"],
+        elegant: ["var(--font-elegant)", "serif"], // About section prose
         heading: ["var(--font-display)", "serif"], // playground apps (ExamPrep, File Analyser, FinanceAI)
       },
       boxShadow: {

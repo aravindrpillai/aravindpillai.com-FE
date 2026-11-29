@@ -5,6 +5,8 @@
  *   the admin panel's own password.
  * - Create chats, register users, set/reset the shared chat password.
  * - Each user can have ONE optional notification email (users can also change it from inside the chat).
+ * - "S3 files": usage of the S3 folder qchat/ and a button that deletes every file in it
+ *   (deleting messages/chats never removes their files from S3).
  * - The chat password never leaves this browser: it is stretched with PBKDF2
  *   (qchatCrypto.deriveKeys) and only the derived auth token is sent. The other
  *   half of the derived key is the AES-256-GCM key every member uses to
@@ -12,7 +14,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Bell, Check, Copy, Loader2, Lock, LogOut, Mail, MessageSquare, Pencil, Plus, RefreshCw,
+  Bell, Check, Copy, HardDrive, Loader2, Lock, LogOut, Mail, MessageSquare, Pencil, Plus, RefreshCw,
   ShieldCheck, Trash2, Unlock, UserPlus, X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -24,6 +26,7 @@ import ApiClient from "@/lib/api";
 import { deriveKeys } from "@/lib/qchatCrypto";
 
 const ADMIN_PATH = import.meta.env.VITE_QUICK_CHAT_ADMIN || "qchat/admin/";
+const STORAGE_PATH = "qchat-storage/"; // S3 usage / wipe (longer than any chat name, so no clash)
 const PIN_RE = /^[0-9]{4}$/; // chat password: exactly 4 digits
 const NAME_RE = /^[a-z0-9_-]{1,10}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -66,7 +69,7 @@ const QChatRegister = () => {
 
   const [chats, setChats] = useState<AdminChat[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
-  const [mode, setMode] = useState<"view" | "new">("view");
+  const [mode, setMode] = useState<"view" | "new" | "storage">("view");
   const [busy, setBusy] = useState(false);
 
   const api = useCallback(
@@ -197,6 +200,16 @@ const QChatRegister = () => {
           <Button variant="ghost" size="icon" title="Refresh" onClick={refresh}>
             <RefreshCw className="w-4 h-4" />
           </Button>
+          <Button
+            variant={mode === "storage" ? "default" : "outline"} size="sm" className="gap-2"
+            title="Uploaded files kept in S3"
+            onClick={() => {
+              setMode("storage");
+              setSelected(null);
+            }}
+          >
+            <HardDrive className="w-4 h-4" /> S3 files
+          </Button>
           <Button variant="outline" size="sm" className="gap-2" onClick={logout} title="Lock QuickChat again">
             <LogOut className="w-4 h-4" /> Lock
           </Button>
@@ -241,7 +254,9 @@ const QChatRegister = () => {
 
         {/* Detail */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 min-w-0">
-          {mode === "new" ? (
+          {mode === "storage" ? (
+            <StoragePanel api={api} busy={busy} setBusy={setBusy} />
+          ) : mode === "new" ? (
             <NewChatForm
               busy={busy}
               existing={chats.map((c) => c.name)}
@@ -725,7 +740,10 @@ const ChatDetail = ({
         <Button
           variant="destructive" className="gap-2" disabled={busy}
           onClick={async () => {
-            if (!window.confirm(`Delete chat "${chat.name}", all its users and messages? This can't be undone.`)) return;
+            if (!window.confirm(
+              `Delete chat "${chat.name}", all its users and messages? This can't be undone.\n\n` +
+              "Uploaded files stay in S3 (remove them with \"S3 files\" at the top)."
+            )) return;
             setBusy(true);
             const r = await api("DELETE", base);
             setBusy(false);
@@ -738,6 +756,136 @@ const ChatDetail = ({
           <Trash2 className="w-4 h-4" /> Delete chat
         </Button>
       </section>
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ S3 files
+
+interface StorageSummary {
+  bucket: string;
+  prefix: string;
+  files: number;
+  bytes: number;
+  chats: Record<string, { files: number; bytes: number }>;
+}
+
+const formatBytes = (n: number) => {
+  if (n < 1024) return `${n} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`;
+};
+
+const StoragePanel = ({
+  api, busy, setBusy,
+}: {
+  api: <T,>(method: string, path: string, body?: unknown) => Promise<ApiResult<T>>;
+  busy: boolean;
+  setBusy: (b: boolean) => void;
+}) => {
+  const [summary, setSummary] = useState<StorageSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const r = await api<StorageSummary>("GET", STORAGE_PATH);
+    setLoading(false);
+    if (r.ok && r.data) {
+      setSummary(r.data);
+      setError(null);
+    } else setError(r.message || "Failed to load S3 usage");
+  }, [api]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const wipe = async () => {
+    if (!summary) return;
+    const typed = window.prompt(
+      `Delete ALL ${summary.files} QuickChat file(s) (${formatBytes(summary.bytes)}) from S3 ` +
+      `"${summary.bucket}/${summary.prefix}"?\n\nMessages stay, but their attachments will no longer open. ` +
+      "This can't be undone.\n\nType DELETE to confirm."
+    );
+    if (typed !== "DELETE") return;
+    setBusy(true);
+    const r = await api<{ deleted: number }>("DELETE", STORAGE_PATH);
+    setBusy(false);
+    if (r.ok) toast.success(r.message || "Deleted");
+    else toast.error(r.message || "Delete failed");
+    load();
+  };
+
+  const chats = summary ? Object.entries(summary.chats).sort(([a], [b]) => a.localeCompare(b)) : [];
+
+  return (
+    <div className="max-w-2xl space-y-6">
+      <div className="flex items-center gap-3">
+        <h2 className="text-2xl font-semibold flex-1">QuickChat files in S3</h2>
+        <Button variant="ghost" size="icon" title="Refresh" onClick={load} disabled={loading}>
+          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+        </Button>
+      </div>
+      <p className="text-sm text-muted-foreground">
+        Every upload (including one-time files) is kept at <code>qchat/&lt;chat&gt;/&lt;user&gt;/</code>.
+        Deleting messages or chats only removes them from the database; the files stay here until you delete them below.
+      </p>
+
+      {loading && !summary ? (
+        <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+      ) : error ? (
+        <p className="text-sm text-destructive">{error}</p>
+      ) : summary ? (
+        <>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-xl border p-4">
+              <div className="text-xs text-muted-foreground">Files</div>
+              <div className="text-2xl font-semibold">{summary.files}</div>
+            </div>
+            <div className="rounded-xl border p-4">
+              <div className="text-xs text-muted-foreground">Total size</div>
+              <div className="text-2xl font-semibold">{formatBytes(summary.bytes)}</div>
+            </div>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Bucket <code>{summary.bucket}</code> · folder <code>{summary.prefix}</code>
+          </p>
+
+          {chats.length > 0 && (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-muted-foreground border-b">
+                  <th className="py-2 font-medium">Chat folder</th>
+                  <th className="py-2 font-medium text-right">Files</th>
+                  <th className="py-2 font-medium text-right">Size</th>
+                </tr>
+              </thead>
+              <tbody>
+                {chats.map(([name, c]) => (
+                  <tr key={name} className="border-b last:border-0">
+                    <td className="py-2 font-mono">{name}</td>
+                    <td className="py-2 text-right">{c.files}</td>
+                    <td className="py-2 text-right">{formatBytes(c.bytes)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          <section className="pt-4 border-t">
+            <Button variant="destructive" className="gap-2" disabled={busy || summary.files === 0} onClick={wipe}>
+              <Trash2 className="w-4 h-4" /> Delete all QuickChat files from S3
+            </Button>
+          </section>
+        </>
+      ) : null}
     </div>
   );
 };

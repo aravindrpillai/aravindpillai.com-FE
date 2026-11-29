@@ -17,7 +17,7 @@ const About = () => {
             About <span className="text-gradient">Me</span>
           </h2>
 
-          <div className="space-y-6 text-lg leading-relaxed text-foreground/90 font-body text-justify">
+          <div className="space-y-6 text-xl md:text-[1.35rem] font-medium leading-relaxed tracking-[0.005em] text-foreground/90 font-elegant text-justify">
             <motion.p
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
@@ -87,7 +87,7 @@ const About = () => {
             transition={{ delay: 0.6, duration: 0.6 }}
             className="mt-12 p-6 bg-card rounded-2xl border border-border shadow-soft"
           >
-            <p className="text-foreground/90 mb-4 text-justify">
+            <p className="text-foreground/90 mb-4 text-justify font-elegant font-medium text-xl leading-relaxed">
               And finally, if you've ever felt the urge to share something with me without the fuss of revealing your true identity, look no further:
             </p>
             <a

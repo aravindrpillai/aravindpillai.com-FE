@@ -1,10 +1,11 @@
 import { motion } from "framer-motion";
-import { Mail, Phone, Send } from "lucide-react";
+import { Loader2, Mail, Phone, Send } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
+import { sendContactMessage } from "@/lib/contactApi";
 
 const Contact = () => {
   const [formData, setFormData] = useState({
@@ -13,10 +14,21 @@ const Contact = () => {
     message: "",
   });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [sending, setSending] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    toast.success("Message sent! I'll get back to you soon.");
-    setFormData({ name: "", email: "", message: "" });
+    if (sending) return;
+    setSending(true);
+    try {
+      await sendContactMessage(formData);
+      toast.success("Message sent! I'll get back to you soon.");
+      setFormData({ name: "", email: "", message: "" });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not send your message.");
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -99,6 +111,8 @@ const Contact = () => {
               <div>
                 <Input
                   placeholder="Your Name"
+                  maxLength={120}
+                  disabled={sending}
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   required
@@ -109,6 +123,8 @@ const Contact = () => {
                 <Input
                   type="email"
                   placeholder="Your Email"
+                  maxLength={254}
+                  disabled={sending}
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                   required
@@ -118,6 +134,8 @@ const Contact = () => {
               <div>
                 <Textarea
                   placeholder="Your Message"
+                  maxLength={4000}
+                  disabled={sending}
                   value={formData.message}
                   onChange={(e) => setFormData({ ...formData, message: e.target.value })}
                   required
@@ -127,10 +145,11 @@ const Contact = () => {
               </div>
               <Button
                 type="submit"
+                disabled={sending}
                 className="w-full h-12 bg-gradient-warm hover:opacity-90 transition-opacity text-primary-foreground font-medium"
               >
-                <Send size={18} className="mr-2" />
-                Send Message
+                {sending ? <Loader2 size={18} className="mr-2 animate-spin" /> : <Send size={18} className="mr-2" />}
+                {sending ? "Sending…" : "Send Message"}
               </Button>
             </motion.form>
           </div>

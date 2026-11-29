@@ -139,7 +139,9 @@ type SyncData = {
 const LOCK_AFTER_HIDDEN_MS = 0; // lock as soon as the tab/app goes to background
 const WS_PING_MS = 25_000; // keep-alive so proxies don't drop an idle socket
 const WS_PONG_TIMEOUT_MS = 10_000; // no pong within this -> socket is dead (half-open), reconnect
-const WS_CONNECT_TIMEOUT_MS = 8_000; // no auth_ok within this -> give up on this attempt
+const WS_CONNECT_TIMEOUT_MS = 12_000; // no auth_ok within this -> give up on this attempt (HTTP covers meanwhile)
+const WS_GRACE_MS = 2_000; // socket not live this long after starting to connect -> use HTTP polling meanwhile
+const WS_SLOW_RTT_MS = 3_000; // auth / ping round trip slower than this -> high latency, keep HTTP polling on too
 const WS_MAX_RETRY_MS = 30_000;
 // HTTP fallback: while the socket is not live, poll the sync endpoint so the chat keeps working.
 const POLL_MS = 3_000;
@@ -521,20 +523,22 @@ const QChatV3 = () => {
    * reconnect), so messages added *or deleted* while offline are reflected.
    */
   const resync = useCallback(
-    async (showLoading: boolean) => {
+    async (showLoading: boolean): Promise<boolean> => {
       const session = sessionRef.current;
       try {
         const apiMsgs = await getConversations(0, showLoading);
         const uiMsgs = await apiToUi(apiMsgs);
-        if (session !== sessionRef.current) return;
+        if (session !== sessionRef.current) return false;
         const keep = new Set(uiMsgs.map((m) => m.id));
         Array.from(imageCacheRef.current.keys()).forEach((id) => !keep.has(id) && forgetImage(id));
         // Server list is authoritative up to fetchedMax; keep only newer ones pushed meanwhile.
         const fetchedMax = Math.max(0, ...apiMsgs.map((x) => x.id));
         setMessages((prev) => mergeMessages(prev.filter((m) => Number(m.id) > fetchedMax), uiMsgs));
         lastIdRef.current = Math.max(lastIdRef.current, fetchedMax);
+        return true;
       } catch (e) {
         console.error("Resync failed:", e);
+        return false;
       }
     },
     [getConversations, apiToUi, mergeMessages, forgetImage]
@@ -592,8 +596,13 @@ const QChatV3 = () => {
   //  - Each socket attempt must reach auth_ok within WS_CONNECT_TIMEOUT_MS, and each ping must be
   //    answered within WS_PONG_TIMEOUT_MS, otherwise the socket is dropped. This catches half-open
   //    sockets that never fire onclose (mobile network switches, proxies silently dropping idle links).
-  //  - While the socket is not live, qchat/sync/ is polled so the chat keeps working, and the socket
+  //  - History loads over HTTP first. If the socket isn't live WS_GRACE_MS later (slow handshake,
+  //    WebSocket blocked, ...), qchat/sync/ is polled so the chat works right away, and the socket
   //    keeps retrying in the background. Polling stops as soon as the socket is live again.
+  //  - High latency: if the socket's auth / ping round trip exceeds WS_SLOW_RTT_MS, polling stays on
+  //    alongside the socket (results are merged + deduped), and switches off once the link is fast again.
+  //  - Both paths use the same HTTPS auth headers and carry only ciphertext; nothing about the
+  //    encryption changes with the transport.
   //  - Auth/revoke closes (4001/4002) are confirmed over HTTP: only a 403 there locks the chat, so a
   //    socket-side glitch never kicks the user out.
   // ---------------------------
@@ -613,10 +622,17 @@ const QChatV3 = () => {
     let connectTimer: number | null = null;
     let pingTimer: number | null = null;
     let pongTimer: number | null = null;
+    let graceTimer: number | null = null;
     let pollTimer: number | null = null;
     let polling = false;
     let pollBusy = false;
     let pollFails = 0;
+    let initialLoaded = false; // first full history load finished (polling waits for it)
+    let slow = false; // socket is live but its round trips are too slow to rely on alone
+    let pingSentAt = 0;
+
+    /** HTTP polling is needed while the socket isn't live, or is live but on a high-latency link. */
+    const needPoll = () => !stopped && (!live || slow);
 
     const clear = (t: number | null) => {
       if (t !== null) window.clearTimeout(t);
@@ -624,8 +640,9 @@ const QChatV3 = () => {
     const clearSocketTimers = () => {
       clear(connectTimer);
       clear(pongTimer);
+      clear(graceTimer);
       if (pingTimer !== null) window.clearInterval(pingTimer);
-      connectTimer = pongTimer = pingTimer = null;
+      connectTimer = pongTimer = pingTimer = graceTimer = null;
     };
 
     // ----- HTTP polling fallback -----
@@ -635,7 +652,7 @@ const QChatV3 = () => {
     };
     const runPoll = async () => {
       pollTimer = null;
-      if (!polling || stopped || live || pollBusy) return;
+      if (!polling || !needPoll() || pollBusy) return;
       pollBusy = true;
       try {
         await handlersRef.current.pollSync(); // a 403 locks the chat (and ends this effect)
@@ -647,17 +664,18 @@ const QChatV3 = () => {
       } finally {
         pollBusy = false;
       }
-      if (polling && !stopped && !live) {
+      if (polling && needPoll()) {
         schedulePoll(Math.min(POLL_MAX_MS, POLL_MS * 2 ** Math.max(0, pollFails - 1)));
       }
     };
-    const startPolling = () => {
-      if (stopped || live) return;
+    const startPolling = (delay = 0) => {
+      // Before the first history load finishes, its completion starts polling (avoids a duplicate full fetch).
+      if (!needPoll() || !initialLoaded) return;
       if (!polling) {
         polling = true;
         pollFails = 0;
       }
-      if (!pollBusy) schedulePoll(0);
+      if (!pollBusy) schedulePoll(delay);
     };
     const stopPolling = () => {
       polling = false;
@@ -668,6 +686,8 @@ const QChatV3 = () => {
     // ----- WebSocket -----
     const socketDown = () => {
       live = false;
+      slow = false;
+      pingSentAt = 0;
       clearSocketTimers();
       if (stopped) return;
       startPolling();
@@ -698,6 +718,8 @@ const QChatV3 = () => {
       if (ws) drop(ws, false);
       clearSocketTimers();
       live = false;
+      slow = false;
+      pingSentAt = 0;
 
       let sock: WebSocket;
       try {
@@ -709,10 +731,26 @@ const QChatV3 = () => {
       }
       ws = sock;
       connectTimer = window.setTimeout(() => drop(sock), WS_CONNECT_TIMEOUT_MS);
+      // Slow handshake (high latency, proxy holding the upgrade, ...): don't make the user wait for it.
+      graceTimer = window.setTimeout(() => {
+        graceTimer = null;
+        if (!live && !polling) startPolling(); // already polling (reconnect attempt): keep its schedule
+      }, WS_GRACE_MS);
+      let authSentAt = 0;
 
       sock.onopen = () => {
         // Token goes in the first message, never in the URL (keeps it out of logs).
+        authSentAt = performance.now();
         sock.send(JSON.stringify({ type: "auth", name, token: keys.token, sender: sender ?? "" }));
+      };
+
+      /** Track link quality: on a slow link keep HTTP polling running next to the socket. */
+      const noteRtt = (rtt: number) => {
+        const wasSlow = slow;
+        slow = rtt > WS_SLOW_RTT_MS;
+        if (slow && !wasSlow) console.warn(`QChat socket is slow (${Math.round(rtt)} ms), HTTP sync stays on`);
+        if (!slow) stopPolling();
+        else if (!polling) startPolling(POLL_MS);
       };
 
       sock.onmessage = (ev) => {
@@ -730,12 +768,15 @@ const QChatV3 = () => {
           case "auth_ok":
             clear(connectTimer);
             connectTimer = null;
+            clear(graceTimer);
+            graceTimer = null;
             live = true;
             retry = 0;
-            stopPolling();
+            noteRtt(authSentAt ? performance.now() - authSentAt : 0); // stops polling unless the link is slow
             setLink("live");
             pingTimer = window.setInterval(() => {
               if (sock.readyState !== WebSocket.OPEN) return drop(sock);
+              pingSentAt = performance.now();
               sock.send('{"type":"ping"}');
               if (pongTimer === null) pongTimer = window.setTimeout(() => drop(sock), WS_PONG_TIMEOUT_MS);
             }, WS_PING_MS);
@@ -772,6 +813,10 @@ const QChatV3 = () => {
             setMessages([]);
             lastIdRef.current = 0;
             break;
+          case "pong":
+            if (pingSentAt) noteRtt(performance.now() - pingSentAt);
+            pingSentAt = 0;
+            break;
         }
       };
 
@@ -801,7 +846,14 @@ const QChatV3 = () => {
     window.addEventListener("offline", onOffline);
 
     // Initial history over HTTP right away, so the chat shows even if the socket never connects.
-    handlersRef.current.resync(true);
+    // Once loaded, HTTP is "connected" until the socket takes over; poll if the socket is down/slow.
+    handlersRef.current.resync(true).then((ok) => {
+      initialLoaded = true;
+      if (!needPoll()) return;
+      if (ok && !live) setLink("polling");
+      // Socket still inside its grace period: the grace timer starts polling if it doesn't get there.
+      if (graceTimer === null) startPolling(ok ? POLL_MS : 0);
+    });
     connect();
 
     return () => {

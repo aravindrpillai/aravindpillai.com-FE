@@ -3,15 +3,21 @@
  *
  *   <Route path="/finance-advisor" element={<PlaygroundGate app="finance" />}> ...child routes... </Route>
  *
- * Shows the 4-digit code entry (code set in admin panel -> Playground) and, below it, a "try it free" button.
+ * ExamPrep, FinanceAI, File Analyser (ACCOUNT_APPS): the shared Google sign-in panel (components/AccessSignIn);
+ * daily minutes per person. Any other app: the 4-digit code entry (code set in admin panel -> Playground) and, below it, a "try it free" button.
  * The free trial is 30 minutes per IP per day (24 h from the trial's start, enforced by the backend). A saved trial
  * never skips the code entry when the app has a code. While a trial runs, a countdown pill is shown and the app
  * locks itself when the time is up.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { Link, Outlet } from "react-router-dom";
-import { ArrowLeft, Clock, Hourglass, Loader2, Lock, LogOut, Sparkles, type LucideIcon } from "lucide-react";
+import { Outlet } from "react-router-dom";
+import { Clock, Hourglass, Loader2, Lock, LogOut, Sparkles, type LucideIcon } from "lucide-react";
 import PinInput from "@/pages/textbox/PinInput";
+import AccessSignIn from "@/components/AccessSignIn";
+import AccessLayout, { type AccessFeature } from "@/components/AccessLayout";
+import SiteFrame from "@/components/SiteFrame";
+import type { AccessAppId } from "@/lib/accessApi";
+import { readAccessToken } from "@/lib/accessApi";
 import {
   PlaygroundHttpError,
   accessApi,
@@ -20,12 +26,16 @@ import {
   type AppStatus,
   type PlaygroundAppId,
   type SessionMode,
+  usesAccount,
 } from "@/lib/playgroundApi";
 
 export interface AppMeta {
   title: string;
   tagline: string;
   icon: LucideIcon;
+  /** Shown on the access page beside the sign-in card. */
+  description: string;
+  features: AccessFeature[];
 }
 
 interface PlaygroundSession {
@@ -89,12 +99,12 @@ function GateScreen({
   notice: string;
   onOpen: (token: string, mode: SessionMode, expiresAt: string | null) => void;
 }) {
-  const Icon = meta.icon;
   const [status, setStatus] = useState<AppStatus | null>(null);
   const [loadError, setLoadError] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<"" | "code" | "trial">("");
+  const [panelKey, setPanelKey] = useState(0);
 
   const loadStatus = useCallback(() => {
     setLoadError("");
@@ -137,24 +147,38 @@ function GateScreen({
   };
 
   const trial = status?.trial;
+  const account = status?.sign_in === "account";
   const canUseCode = !!status?.code_set;
-  const closed = status && !canUseCode && trial?.state === "disabled";
+  const closed = status && !account && !canUseCode && trial?.state === "disabled";
+
+  // Shared Google sign-in: check the session works for this app (not taken away, minutes left), then open.
+  const openAccount = async (token: string) => {
+    setError("");
+    try {
+      const s = await accessApi.session(app, token);
+      onOpen(token, s.mode, s.expires_at);
+    } catch (err) {
+      const e = err as PlaygroundHttpError;
+      setError(e.status === 401 ? "Your session ended. Sign in again." : e.message);
+      setPanelKey((k) => k + 1);
+    }
+  };
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background px-4 py-10">
-      <div className="w-full max-w-md">
-        <Link to="/" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
-          <ArrowLeft size={14} /> Home
-        </Link>
-        <section className="rounded-2xl border-2 border-border bg-card p-6 shadow-soft sm:p-8">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-warm shadow-glow">
-            <Icon className="text-primary-foreground" size={26} />
-          </div>
-          <h1 className="text-center font-display text-3xl font-bold">{meta.title}</h1>
-          <p className="mx-auto mt-2 max-w-sm text-center text-sm text-muted-foreground">{meta.tagline}</p>
-
+    <SiteFrame>
+      <AccessLayout
+        icon={meta.icon}
+        name={meta.title}
+        eyebrow="Playground"
+        headline={meta.tagline}
+        description={meta.description}
+        features={meta.features}
+        showPolicy={!!account}
+        cardTitle={account ? "Sign in to continue" : `Open ${meta.title}`}
+      >
+        <section className="[&>*:first-child]:mt-0">
           {notice && (
-            <p className="mt-5 rounded-xl border border-amber-300/60 bg-amber-50 px-3 py-2 text-center text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+            <p className="mb-5 rounded-xl border border-amber-300/60 bg-amber-50 px-3 py-2 text-center text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
               {notice}
             </p>
           )}
@@ -175,7 +199,11 @@ function GateScreen({
 
           {closed && <p className="mt-6 text-center text-sm text-muted-foreground">This app isn't open to visitors yet.</p>}
 
-          {status && canUseCode && (
+          {status && account && (
+            <AccessSignIn key={panelKey} className="mt-6" app={app as AccessAppId} appLabel={meta.title} onReady={(s) => openAccount(s.token)} />
+          )}
+
+          {status && !account && canUseCode && (
             <form
               className="mt-6"
               onSubmit={(e) => {
@@ -208,7 +236,7 @@ function GateScreen({
             </form>
           )}
 
-          {status && trial && trial.state !== "disabled" && (
+          {status && !account && trial && trial.state !== "disabled" && (
             <div className="mt-6">
               {canUseCode && (
                 <div className="mb-5 flex items-center gap-3 text-xs uppercase tracking-wider text-muted-foreground">
@@ -247,8 +275,8 @@ function GateScreen({
 
           {error && <p className="mt-4 text-center text-sm text-red-600">{error}</p>}
         </section>
-      </div>
-    </main>
+      </AccessLayout>
+    </SiteFrame>
   );
 }
 
@@ -293,7 +321,8 @@ export default function PlaygroundGate({ app, meta }: { app: PlaygroundAppId; me
   }, [meta.title]);
 
   useEffect(() => {
-    const saved = readToken(app);
+    // ExamPrep: the shared Google session; other apps: their own code / trial token.
+    const saved = usesAccount(app) ? readAccessToken() : readToken(app);
     if (!saved) return setBooting(false);
     accessApi
       .session(app, saved)
@@ -312,7 +341,7 @@ export default function PlaygroundGate({ app, meta }: { app: PlaygroundAppId; me
         setExpiresAt(s.expires_at);
       })
       .catch((e: PlaygroundHttpError) => {
-        if (e.status === 401) storeToken(app, "");
+        if (e.status === 401 && !usesAccount(app)) storeToken(app, "");
         else if (e.status === 0) setNotice("Could not reach the server.");
       })
       .finally(() => setBooting(false));
@@ -328,7 +357,10 @@ export default function PlaygroundGate({ app, meta }: { app: PlaygroundAppId; me
     [app]
   );
 
-  const endedMessage = mode === "trial" ? "Your free trial has ended." : "Your session ended. Enter the code again.";
+  const endedMessage =
+    mode === "trial" ? "Your free trial has ended."
+      : mode === "account" ? "Your session ended."
+        : "Your session ended. Enter the code again.";
 
   const handleAuthError = useCallback(
     (err: unknown) => {
@@ -363,7 +395,7 @@ export default function PlaygroundGate({ app, meta }: { app: PlaygroundAppId; me
         meta={meta}
         notice={notice}
         onOpen={(t, m, exp) => {
-          storeToken(app, t);
+          if (m !== "account") storeToken(app, t); // the shared Google session is stored by lib/accessApi
           setToken(t);
           setMode(m);
           setExpiresAt(exp);

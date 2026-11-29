@@ -1,7 +1,7 @@
 /**
  * Client for the prediction tracker (arp/stocks/tracker/...). Same `token` header as stocksApi.
  */
-import { StocksHttpError, type Horizon, type Learning, type Market, type MethodId, type Verdict } from "@/lib/stocksApi";
+import { StocksHttpError, notifyAccessEnded, type Horizon, type Learning, type Market, type MethodId, type Verdict } from "@/lib/stocksApi";
 
 const BASE: string = import.meta.env.VITE_API_BASE_URL;
 
@@ -230,6 +230,7 @@ async function request<T>(method: string, path: string, token: string, body?: un
     throw new StocksHttpError(0, "Could not reach the server.");
   }
   const json = await resp.json().catch(() => null);
+  if (resp.status === 401) notifyAccessEnded();
   if (!resp.ok) throw new StocksHttpError(resp.status, json?.messages?.[0] || `Request failed (${resp.status})`, json?.data);
   return (json?.data ?? null) as T;
 }

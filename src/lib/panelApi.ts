@@ -56,7 +56,8 @@ export interface Overview {
   anonymous: { total: number; last_7_days: number; latest: string | null };
   notepad: { total: number; locked: number };
   qchat: { chats: number };
-  stocks: { users: number; active: number; expired: number; runs: number };
+  stocks: { runs: number };
+  access: { users: number; active: number; blocked: number; apps: { id: string; label: string; users: number }[] };
   ai: { providers: { id: string; label: string; ready: boolean }[] };
 }
 
@@ -72,6 +73,16 @@ export interface AnonymousMessage {
   user_agent: string | null;
   client_info: Record<string, unknown> | null;
   network_info: Record<string, unknown> | null;
+}
+
+/** A "Get in Touch" submission from the home page. */
+export interface ContactMessage {
+  id: number;
+  name: string;
+  email: string;
+  message: string;
+  time: string;
+  ip: string;
 }
 
 export interface NotepadRow {
@@ -91,19 +102,48 @@ export interface NotepadRow {
 
 export type Expiry = { mode: "never" } | { mode: "minutes"; minutes: number } | { mode: "at"; at: string };
 
-export interface StocksUser {
+export type StocksMarket = "US" | "CA" | "IN";
+
+export type AccessAppId = "stocks" | "factcheck" | "examprep" | "finance" | "file-analyser" | "resolver";
+
+/** Someone who signed in with Google (or was added by email first). Admin panel -> Access. */
+export interface AccessUser {
   id: number;
-  username: string;
+  email: string;
+  name: string;
+  picture: string;
+  google_linked: boolean;          // false = added by email, has not signed in yet
+  apps: AccessAppId[];
+  daily_minutes: number | null;    // null = unlimited
+  usage: { limit_minutes: number | null; used_minutes: number; remaining_minutes: number | null; limit_reached: boolean; resets_at: string };
   note: string;
-  is_active: boolean;
-  is_owner: boolean;
-  expires_at: string | null;
-  expired: boolean;
-  status: "active" | "expired" | "disabled";
+  /** Every app: given or not, and when that app's access ends (null = never). */
+  app_access: { id: AccessAppId; label: string; enabled: boolean; expires_at: string | null; expired: boolean }[];
+  blocked: boolean;                // shut out of every app
+  status: "active" | "blocked";
+  stocks: { is_owner: boolean; email_markets: StocksMarket[] } | null;  // the Stocks profile, once made
   created_at: string | null;
   last_login_at: string | null;
   login_count: number;
 }
+
+export interface AccessUsers {
+  apps: { id: AccessAppId; label: string; path: string }[];
+  default_daily_minutes: number;
+  users: AccessUser[];
+}
+
+export type AccessUserUpdate = Partial<{
+  apps: AccessAppId[];
+  daily_minutes: number | null;
+  note: string;
+  blocked: boolean;
+  /** Only the apps given change. */
+  app_expiry: Partial<Record<AccessAppId, Expiry>>;
+  stocks: { is_owner?: boolean; email_markets?: StocksMarket[] };
+  reset_usage: boolean;
+  sign_out: boolean;
+}>;
 
 export interface LoginBlock {
   id: number;
@@ -155,39 +195,6 @@ export interface BlockedIPDetail extends LoginBlock {
   anonymous_messages: AnonymousMessage[];
 }
 
-export interface AIProvider {
-  provider: "claude" | "openai";
-  label: string;
-  enabled: boolean;
-  is_default: boolean;
-  api_key_set: boolean;
-  api_key_hint: string;
-  api_key_unreadable: boolean;
-  base_url: string;
-  organization: string;
-  models: string[];
-  max_tokens: number;
-  temperature: number | null;
-  top_p: number | null;
-  system_prompt: string;
-  ready: boolean;
-  updated_at: string | null;
-}
-
-export type AIProviderUpdate = Partial<{
-  enabled: boolean;
-  is_default: boolean;
-  api_key: string;
-  clear_api_key: boolean;
-  base_url: string;
-  organization: string;
-  models: string[];
-  max_tokens: number;
-  temperature: number | string | null;
-  top_p: number | string | null;
-  system_prompt: string;
-}>;
-
 /** Someone allowed to use /ai: their page is /ai/<username>/<chat>, unlocked with their own code. */
 export interface AIUser {
   id: number;
@@ -212,19 +219,21 @@ export const panelApi = {
   deleteAnonymousMany: (t: string, ids: number[]) =>
     panelRequest<{ deleted: number }>("POST", "anonymous/delete/", t, { ids }),
 
+  contactMessages: (t: string) => panelRequest<ContactMessage[]>("GET", "contact/", t),
+  deleteContact: (t: string, id: number) => panelRequest<{ deleted: number }>("DELETE", `contact/${id}/`, t),
+  deleteContactMany: (t: string, ids: number[]) =>
+    panelRequest<{ deleted: number }>("POST", "contact/delete/", t, { ids }),
+
   notepads: (t: string) => panelRequest<NotepadRow[]>("GET", "textbox/", t),
   deleteNotepad: (t: string, id: number) => panelRequest<null>("DELETE", `textbox/${id}/`, t),
   removeNotepadPin: (t: string, id: number) => panelRequest<null>("POST", `textbox/${id}/remove-pin/`, t),
 
-  stocksUsers: (t: string) => panelRequest<StocksUser[]>("GET", "stocks/users/", t),
-  createStocksUser: (t: string, body: { username: string; password: string; note?: string; expiry: Expiry; is_owner?: boolean }) =>
-    panelRequest<StocksUser>("POST", "stocks/users/", t, body),
-  updateStocksUser: (
-    t: string,
-    id: number,
-    body: Partial<{ password: string; note: string; is_active: boolean; is_owner: boolean; expiry: Expiry; sign_out: boolean }>
-  ) => panelRequest<StocksUser>("PATCH", `stocks/users/${id}/`, t, body),
-  deleteStocksUser: (t: string, id: number) => panelRequest<null>("DELETE", `stocks/users/${id}/`, t),
+  accessUsers: (t: string) => panelRequest<AccessUsers>("GET", "access/users/", t),
+  createAccessUser: (t: string, body: { email: string } & AccessUserUpdate) =>
+    panelRequest<AccessUser>("POST", "access/users/", t, body),
+  updateAccessUser: (t: string, id: number, body: AccessUserUpdate) =>
+    panelRequest<AccessUser>("PATCH", `access/users/${id}/`, t, body),
+  deleteAccessUser: (t: string, id: number) => panelRequest<null>("DELETE", `access/users/${id}/`, t),
   stocksLoginBlocks: (t: string) => panelRequest<LoginBlocks>("GET", "stocks/login-blocks/", t),
   unblockStocksLogin: (t: string, id: number) => panelRequest<null>("DELETE", `stocks/login-blocks/${id}/`, t),
   blockedIPs: (t: string) =>
@@ -240,11 +249,6 @@ export const panelApi = {
   deleteAIUser: (t: string, id: number) => panelRequest<null>("DELETE", `ai/users/${id}/`, t),
   claimUnassignedAI: (t: string, id: number) =>
     panelRequest<{ moved: number }>("POST", `ai/users/${id}/claim-unassigned/`, t),
-  aiProviders: (t: string) => panelRequest<AIProvider[]>("GET", "ai/providers/", t),
-  updateAIProvider: (t: string, provider: string, body: AIProviderUpdate) =>
-    panelRequest<AIProvider>("PUT", `ai/providers/${provider}/`, t, body),
-  testAIProvider: (t: string, provider: string, body: { api_key?: string; base_url?: string }) =>
-    panelRequest<{ models: string[] }>("POST", `ai/providers/${provider}/test/`, t, body),
 };
 
 // ---------------------------------------------------------------- formatting

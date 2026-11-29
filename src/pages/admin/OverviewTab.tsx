@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, Bot, Loader2, MessageSquare, NotebookPen, Settings2Icon, TrendingUp, UserRound } from "lucide-react";
+import { ArrowUpRight, Bot, KeyRound, Loader2, MessageSquare, NotebookPen, Settings2Icon, UserRound } from "lucide-react";
 import { panelApi, relative, type Overview } from "@/lib/panelApi";
 import { usePanel } from "./context";
 
@@ -78,11 +78,15 @@ export default function OverviewTab() {
         lines={[`${data.notepad.locked} PIN-locked`]}
       />
       <Card
-        to="/admin/stocks"
-        icon={TrendingUp}
-        title="Stocks users"
-        value={data.stocks.users}
-        lines={[`${data.stocks.active} active · ${data.stocks.expired} expired`, `${data.stocks.runs} runs stored`]}
+        to="/admin/access"
+        icon={KeyRound}
+        title="Signed-in people"
+        value={data.access.users}
+        lines={[
+          `${data.access.active} active · ${data.access.blocked} blocked`,
+          data.access.apps.map((a) => `${a.label} ${a.users}`).join(" · "),
+          `${data.stocks.runs} stock runs stored`,
+        ]}
       />
       <Card
         to="/admin/ai"
