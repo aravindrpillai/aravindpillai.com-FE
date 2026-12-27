@@ -121,6 +121,7 @@ const QChatFiles = () => {
       setError(null);
       try {
         const resp = await fetch(ApiClient.buildFullUrl(LIBRARY_PATH), {
+          credentials: "include",
           headers: { name, token: k.token, sender: sender ?? "" },
           cache: "no-store",
         });
@@ -164,7 +165,7 @@ const QChatFiles = () => {
   const fetchPlain = async (f: FileRow): Promise<Blob> => {
     if (!headers || !keys) throw new Error("locked");
     const url = ApiClient.buildFullUrl(`${LIBRARY_PATH}?key=${encodeURIComponent(f.key)}`);
-    const resp = await fetch(url, { headers, cache: "no-store" });
+    const resp = await fetch(url, { credentials: "include", headers, cache: "no-store" });
     if (resp.status === 403) {
       lock("Session ended, enter the code again");
       throw new Error("locked");
@@ -225,6 +226,7 @@ const QChatFiles = () => {
     setBusyKey(f.key);
     try {
       const resp = await fetch(ApiClient.buildFullUrl(`${LIBRARY_PATH}?key=${encodeURIComponent(f.key)}`), {
+        credentials: "include",
         method: "DELETE",
         headers,
       });

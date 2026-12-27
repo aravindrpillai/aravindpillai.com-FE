@@ -15,6 +15,7 @@ import {
   type QChatKeys,
 } from "@/lib/qchatCrypto";
 import { isHeicFile, isHeicMime, heicFileToJpeg, heicToJpeg } from "@/lib/heic";
+import { visitorId } from "@/lib/visits";
 import { resolveMime, playbackMime, MAX_INLINE_IMAGE_BYTES } from "@/lib/mediaTypes";
 
 type SenderType = "me" | "other";
@@ -172,6 +173,7 @@ const xhrUpload = (
   new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", url);
+    xhr.withCredentials = true;
     // No Content-Type header: the browser sets the multipart boundary.
     Object.entries(headers).forEach(([k, v]) => xhr.setRequestHeader(k, v));
     xhr.upload.onprogress = (e) => onProgress(e.loaded, e.lengthComputable ? e.total : 0);
@@ -501,7 +503,7 @@ const QChatV3 = () => {
         const url = ApiClient.buildFullUrl(
           import.meta.env.VITE_QUICK_CHAT_CONVERSATIONS + "?lastid=" + lastId
         );
-        const resp = await fetch(url, { method: "GET", headers });
+        const resp = await fetch(url, { credentials: "include", method: "GET", headers });
         const data = await resp.json();
 
         if (resp.status === 403) {
@@ -561,7 +563,7 @@ const QChatV3 = () => {
     const timer = window.setTimeout(() => abort.abort(), 10_000);
     let resp: Response;
     try {
-      resp = await fetch(url, { method: "GET", headers, cache: "no-store", signal: abort.signal });
+      resp = await fetch(url, { credentials: "include", method: "GET", headers, cache: "no-store", signal: abort.signal });
     } finally {
       window.clearTimeout(timer);
     }
@@ -741,7 +743,7 @@ const QChatV3 = () => {
       sock.onopen = () => {
         // Token goes in the first message, never in the URL (keeps it out of logs).
         authSentAt = performance.now();
-        sock.send(JSON.stringify({ type: "auth", name, token: keys.token, sender: sender ?? "" }));
+        sock.send(JSON.stringify({ type: "auth", name, token: keys.token, sender: sender ?? "", visitor: visitorId() }));
       };
 
       /** Track link quality: on a slow link keep HTTP polling running next to the socket. */
@@ -877,7 +879,7 @@ const QChatV3 = () => {
       if (!authHeaders || !keys) throw new Error("locked");
       const session = sessionRef.current;
       const url = ApiClient.buildFullUrl(`${import.meta.env.VITE_QUICK_CHAT_CONVERSATIONS_FILES ?? "qchat/files/"}${id}/`);
-      const resp = await fetch(url, { method: "GET", headers: authHeaders, cache: "no-store" });
+      const resp = await fetch(url, { credentials: "include", method: "GET", headers: authHeaders, cache: "no-store" });
       if (resp.status === 403) {
         lock();
         throw new Error("403");
@@ -1004,7 +1006,7 @@ const QChatV3 = () => {
     try {
       setLoading(true);
       const url = ApiClient.buildFullUrl(import.meta.env.VITE_QUICK_CHAT_CONVERSATIONS);
-      const resp = await fetch(url, { method: "PUT", headers });
+      const resp = await fetch(url, { credentials: "include", method: "PUT", headers });
       const data = await resp.json();
       if (resp.status < 300) alert("Notified.!");
       else if (resp.status === 429) alert(data?.messages?.[0] || "Chill Bae, it costs, please wait a bit to send again.");
@@ -1026,7 +1028,7 @@ const QChatV3 = () => {
     setEmailOpen(true);
     setEmailBusy(true);
     try {
-      const resp = await fetch(myEmailUrl(), { method: "GET", headers, cache: "no-store" });
+      const resp = await fetch(myEmailUrl(), { credentials: "include", method: "GET", headers, cache: "no-store" });
       if (resp.status === 403) {
         lock();
         return;
@@ -1052,7 +1054,7 @@ const QChatV3 = () => {
       }
       setEmailBusy(true);
       try {
-        const resp = await fetch(myEmailUrl(), { method: "PUT", headers, body: JSON.stringify({ email: v }) });
+        const resp = await fetch(myEmailUrl(), { credentials: "include", method: "PUT", headers, body: JSON.stringify({ email: v }) });
         if (resp.status === 403) {
           lock();
           return;
@@ -1082,7 +1084,7 @@ const QChatV3 = () => {
     try {
       setLoading(true);
       const url = ApiClient.buildFullUrl(import.meta.env.VITE_QUICK_CHAT_CONVERSATIONS);
-      const resp = await fetch(url, { method: "DELETE", headers });
+      const resp = await fetch(url, { credentials: "include", method: "DELETE", headers });
       const data = await resp.json().catch(() => ({}));
 
       if (resp.status === 403) {
@@ -1147,7 +1149,7 @@ const QChatV3 = () => {
           `${import.meta.env.VITE_QUICK_CHAT_CONVERSATIONS}delete/${id}/`
         );
 
-        const resp = await fetch(url, { method: "DELETE", headers });
+        const resp = await fetch(url, { credentials: "include", method: "DELETE", headers });
         const data = await resp.json().catch(() => ({}));
 
         if (resp.status === 403) {
@@ -1269,6 +1271,7 @@ const QChatV3 = () => {
       const envelope: TextEnvelope = { v: 1, text: trimmed, ...(replyId ? { reply: replyId } : {}) };
 
       const resp = await fetch(url, {
+        credentials: "include",
         method: "POST",
         headers,
         body: JSON.stringify({

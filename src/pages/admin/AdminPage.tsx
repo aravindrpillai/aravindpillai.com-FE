@@ -1,7 +1,7 @@
 /**
  * /admin — one place to manage the whole site.
  *
- *   Overview · Anonymous · Get in Touch · QuickChat · Notepad · Access · AI
+ *   Overview · Tracking · Anonymous · Get in Touch · QuickChat · Notepad · Access · AI
  *
  * Protected by ADMIN_PANEL_PW (backend env file). QuickChat additionally asks for its own
  * admin password (QCHAT_ADMIN_PW) because chat management keeps its own endpoints.
@@ -11,7 +11,7 @@ import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft, Bot, Home, KeyRound, LayoutDashboard, Loader2, Lock, LogOut, Mail, MessageSquare, NotebookPen, SettingsIcon, ShieldCheck,
   Sparkles, UserRound,
-  ShieldBan,
+  Footprints, ShieldBan,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -27,10 +27,12 @@ import AccessTab from "./AccessTab";
 import AISettingsTab from "./AISettingsTab";
 import PlaygroundTab from "./PlaygroundTab";
 import BlockedIPsTab from "./BlockedIPsTab";
+import TrackingTab from "./TrackingTab";
 
 // ---------------------------------------------------------------- tabs
 const TABS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard, blurb: "Everything at a glance" },
+  { id: "tracking", label: "Tracking", icon: Footprints, blurb: "Who opened the site, which pages, and who tried to sign in" },
   { id: "anonymous", label: "Anonymous", icon: UserRound, blurb: "Messages people sent you" },
   { id: "contact", label: "Get in Touch", icon: Mail, blurb: "Messages from the home page contact form" },
   { id: "qchat", label: "Maintenance", icon: SettingsIcon, blurb: "Server Settings" },
@@ -249,6 +251,7 @@ export default function AdminPage() {
             {active === "ai" && <AISettingsTab />}
             {active === "playground" && <PlaygroundTab />}
             {active === "blocked" && <BlockedIPsTab />}
+            {active === "tracking" && <TrackingTab />}
           </div>
         </main>
       </div>

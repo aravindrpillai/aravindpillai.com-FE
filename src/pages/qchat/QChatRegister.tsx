@@ -12,6 +12,7 @@
  *   half of the derived key is the AES-256-GCM key every member uses to
  *   encrypt messages, so the server can never read conversations.
  */
+import { readPanelToken } from "@/lib/panelApi";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell, Check, Copy, HardDrive, Loader2, Lock, LogOut, Mail, MessageSquare, Pencil, Plus, RefreshCw,
@@ -76,8 +77,9 @@ const QChatRegister = () => {
     async <T,>(method: string, path: string, body?: unknown, pw = adminPw): Promise<ApiResult<T>> => {
       try {
         const resp = await fetch(ApiClient.buildFullUrl(ADMIN_PATH + path), {
+          credentials: "include",
           method,
-          headers: { "Content-Type": "application/json", token: pw ?? "" },
+          headers: { "Content-Type": "application/json", token: pw ?? "", "panel-session": readPanelToken() },
           body: body === undefined ? undefined : JSON.stringify(body),
         });
         const json = await resp.json().catch(() => ({}));

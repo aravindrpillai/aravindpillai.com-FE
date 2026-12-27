@@ -37,6 +37,7 @@ export async function panelRequest<T>(method: string, path: string, token: strin
   try {
     resp = await fetch(`${BASE}panel/${path}`, {
       method,
+      credentials: "include", // the visitor cookie, so sign-in attempts are logged under the right user
       headers: { "Content-Type": "application/json", token },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -173,6 +174,52 @@ export interface IPIntel {
   fetched_at: string | null;
 }
 
+/** Admin panel -> Tracking. kind "ip" = requests without the visitor cookie, grouped by address. */
+export interface Visitor {
+  id: number;
+  kind: "browser" | "ip";
+  alias: string;
+  ignored: boolean;
+  ip: string;
+  intel: IPIntel | null;
+  device: {
+    browser: string; browser_version: string; os: string; os_version: string; type: string;
+    make: string; model: string;
+    model_is_guess: boolean; // iPhones: candidates by screen size
+  };
+  visits: number;
+  page_views: number;
+  failed_attempts: number;
+  last_path: string;
+  first_seen: string;
+  last_seen: string;
+}
+
+export interface VisitorEvent {
+  id: number;
+  kind: "page" | "attempt";
+  path: string;
+  referrer: string;
+  area: string;
+  outcome: string;
+  detail: string;
+  ip: string;
+  count: number;
+  at: string;
+  last_at: string;
+}
+
+export type RelatedVisitor = Visitor & { reasons: ("fingerprint" | "ip")[] };
+
+export interface VisitorDetail extends Visitor {
+  user_agent: string;
+  client_info: Record<string, string>;
+  fingerprint: string;
+  ips: { ip: string; count: number; first_at: string; last_at: string; intel: IPIntel | null }[];
+  events: VisitorEvent[];
+  related: RelatedVisitor[];
+}
+
 export interface BlockedIP extends LoginBlock {
   intel: IPIntel | null;
   attempts: number;
@@ -240,6 +287,14 @@ export const panelApi = {
     panelRequest<{ rules: LoginBlocks["rules"]; ips: BlockedIP[] }>("GET", "security/blocked-ips/", t),
   blockedIP: (t: string, id: number) => panelRequest<BlockedIPDetail>("GET", `security/blocked-ips/${id}/`, t),
   refreshBlockedIP: (t: string, id: number) => panelRequest<IPIntel>("POST", `security/blocked-ips/${id}/refresh/`, t),
+
+  visitors: (t: string) => panelRequest<{ total: number; visitors: Visitor[] }>("GET", "tracking/visitors/", t),
+  visitor: (t: string, id: number) => panelRequest<VisitorDetail>("GET", `tracking/visitors/${id}/`, t),
+  updateVisitor: (t: string, id: number, body: { alias?: string; ignored?: boolean }) =>
+    panelRequest<{ id: number; alias: string; ignored: boolean }>("PATCH", `tracking/visitors/${id}/`, t, body),
+  deleteVisitor: (t: string, id: number) => panelRequest<null>("DELETE", `tracking/visitors/${id}/`, t),
+  mergeVisitor: (t: string, id: number, source: number) =>
+    panelRequest<{ id: number }>("POST", `tracking/visitors/${id}/merge/`, t, { source }),
 
   aiUsers: (t: string) => panelRequest<{ users: AIUser[]; unassigned_conversations: number }>("GET", "ai/users/", t),
   createAIUser: (t: string, body: { username: string; code?: string; note?: string }) =>

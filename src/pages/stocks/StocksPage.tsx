@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  BarChart3, Cpu, Globe2, History, Loader2, LogOut, Moon, Play, Square, Sun, Target, Trash2, TrendingUp,
+  BarChart3, Cpu, Gauge, Globe2, History, Loader2, LogOut, Moon, Play, Square, Sun, Target, Trash2, TrendingUp,
 } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
@@ -17,6 +17,7 @@ import ResultsPanel from "./ResultsPanel";
 import StockDrawer from "./StockDrawer";
 import StockPicker from "./StockPicker";
 import TrackerView from "./TrackerView";
+import ValuationView from "./valuation/ValuationView";
 import { MARKET_META, duration, when } from "./format";
 import { EmptyState, Segmented, cx } from "./ui";
 
@@ -141,7 +142,10 @@ export default function StocksPage() {
     }} />;
 }
 
-type View = "analysis" | "tracker";
+type View = "analysis" | "tracker" | "valuation";
+
+/** /stocks/valuation opens the intrinsic value view directly; the other views live at /stocks. */
+const viewFromPath = (): View => (window.location.pathname.replace(/\/+$/, "").endsWith("/stocks/valuation") ? "valuation" : "analysis");
 
 function Dashboard({ token, config, onLogout, dark, toggleDark }: {
   token: string; config: StocksConfig; onLogout: (why?: string) => void; dark: boolean; toggleDark: () => void;
@@ -165,7 +169,12 @@ function Dashboard({ token, config, onLogout, dark, toggleDark }: {
   }, [session?.expires_at, onLogout]);
 
   const [market, setMarketState] = useState<Market>(readMarket);
-  const [view, setView] = useState<View>("analysis");
+  const [view, setViewState] = useState<View>(viewFromPath);
+  const setView = useCallback((v: View) => {
+    setViewState(v);
+    const path = v === "valuation" ? "/stocks/valuation" : "/stocks";
+    if (window.location.pathname !== path) window.history.replaceState(window.history.state, "", path + window.location.search);
+  }, []);
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [detail, setDetail] = useState<RunDetail | null>(null);
@@ -235,7 +244,7 @@ function Dashboard({ token, config, onLogout, dark, toggleDark }: {
     } catch (e) {
       setNotice((e as Error).message);
     }
-  }, [follow, loadDetail, token]);
+  }, [follow, loadDetail, token, setView]);
 
   // On market change: show that market's running run, else its latest run.
   useEffect(() => {
@@ -309,6 +318,7 @@ function Dashboard({ token, config, onLogout, dark, toggleDark }: {
   const viewOptions = [
     { id: "analysis" as View, label: <><TrendingUp className="h-3.5 w-3.5" /> Analysis</> },
     { id: "tracker" as View, label: <><Target className="h-3.5 w-3.5" /> Track record</> },
+    { id: "valuation" as View, label: <><Gauge className="h-3.5 w-3.5" /> Intrinsic value</> },
   ];
   const historyList = <RunHistory market={market} runs={runs} selected={selected} onSelect={select} onDelete={isOwner ? remove : undefined} />;
 
@@ -341,7 +351,7 @@ function Dashboard({ token, config, onLogout, dark, toggleDark }: {
           </div>
         </div>
 
-        <div className="border-t border-border">
+        {view !== "valuation" && <div className="border-t border-border">
           <div className="mx-auto flex max-w-[1440px] flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:px-5">
             <StockPicker token={token} market={market} busy={starting} onAnalyse={(sym, pos) => start("single", sym, pos)} />
             <div className="flex items-center gap-2 sm:ml-auto">
@@ -363,10 +373,12 @@ function Dashboard({ token, config, onLogout, dark, toggleDark }: {
               </button>
             </div>
           </div>
-        </div>
+        </div>}
       </header>
 
-      {view === "tracker" ? (
+      {view === "valuation" ? (
+        <ValuationView token={token} market={market} />
+      ) : view === "tracker" ? (
         <main className="mx-auto max-w-[1440px] px-3 py-5 sm:px-5">
           <TrackerView token={token} market={market} isOwner={isOwner} onOpenCandidate={setDrawer} />
         </main>
@@ -404,11 +416,12 @@ function Dashboard({ token, config, onLogout, dark, toggleDark }: {
       </Sheet>
 
       {/* mobile bottom navigation */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
         {[
           { id: "analysis", label: "Analysis", icon: TrendingUp, on: view === "analysis" && !historyOpen, act: () => { setView("analysis"); setHistoryOpen(false); } },
           { id: "runs", label: "Runs", icon: History, on: historyOpen, act: () => setHistoryOpen(true) },
           { id: "tracker", label: "Track record", icon: Target, on: view === "tracker" && !historyOpen, act: () => { setView("tracker"); setHistoryOpen(false); } },
+          { id: "valuation", label: "Intrinsic value", icon: Gauge, on: view === "valuation" && !historyOpen, act: () => { setView("valuation"); setHistoryOpen(false); } },
         ].map((t) => (
           <button key={t.id} onClick={t.act} className={cx("flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium",
             t.on ? "text-primary" : "text-muted-foreground")}>

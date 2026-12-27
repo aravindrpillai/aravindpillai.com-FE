@@ -612,7 +612,7 @@ export function notifyAccessEnded() {
 }
 
 // ---------------------------------------------------------------- REST
-async function request<T>(method: string, path: string, token: string, body?: unknown): Promise<T> {
+export async function request<T>(method: string, path: string, token: string, body?: unknown): Promise<T> {
   let resp: Response;
   try {
     resp = await fetch(`${BASE}${path}`, {

@@ -33,6 +33,7 @@ import ChronicleItem from "./pages/chronicle/ItemPage";
 import ChronicleEntity from "./pages/chronicle/EntityPage";
 import ChronicleInbox from "./pages/chronicle/InboxPage";
 import GoogleCallbackPage from "./pages/auth/GoogleCallbackPage";
+import VisitReporter from "./components/VisitReporter";
 
 // Resolver (AI conflict resolution) is DISABLED for now (code kept in src/pages/resolver).
 // To re-enable: uncomment this, the react import above and the /resolver route below.
@@ -46,6 +47,7 @@ const App = () => (
       <Toaster />
       <Sonner />
       <BrowserRouter>
+        <VisitReporter />
         <Routes>
           <Route path="/" element={<Index />} />
           {/* Shared Google sign-in (Stocks, Fact Check, Exam Prep): Google sends the browser back here */}
@@ -78,6 +80,7 @@ const App = () => (
 
           {/* Stocks: news -> analysis -> Claude review -> top picks. Everyone signs in with a user from admin panel -> Stocks (the owner too) */}
           <Route path="/stocks" element={<StocksPage />} />
+          <Route path="/stocks/valuation" element={<StocksPage />} />
 
           {/* Resolver: AI-assisted conflict resolution. Backend: Django `resolver` app (arp/resolver/). DISABLED for now. */}
           {/* <Route
