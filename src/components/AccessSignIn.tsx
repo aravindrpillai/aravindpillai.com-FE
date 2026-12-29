@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Hourglass, Loader2, LogOut } from "lucide-react";
 import {
-  hasApp, minutesText, refreshAccess, resetsText, signOutEverywhere, startGoogleSignIn,
+  hasApp, minutesText, refreshAccess, resetsText, signOutEverywhere, startGoogleSignIn, usageFor,
   type AccessAppId, type AccessSession,
 } from "@/lib/accessApi";
 import { cn } from "@/lib/utils";
@@ -50,7 +50,7 @@ export default function AccessSignIn({ app, appLabel, onReady, className }: Prop
     setSession(s);
     if (!s) setView("signed-out");
     else if (!hasApp(app, s)) setView("no-app");
-    else if (s.user.usage.limit_reached) setView("limit");
+    else if (usageFor(app, s.user).limit_reached) setView("limit");
     else setView("ready");
   }, [app]);
 
@@ -87,7 +87,7 @@ export default function AccessSignIn({ app, appLabel, onReady, className }: Prop
     </button>
   );
 
-  const usage = session?.user.usage;
+  const usage = session ? usageFor(app, session.user) : undefined;
   return (
     <div className={cn("space-y-4", className)}>
       {view === "loading" && (

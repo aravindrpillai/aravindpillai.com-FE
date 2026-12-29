@@ -18,11 +18,12 @@ import { usePanel } from "./context";
 import FinanceSubmissionsCard from "./FinanceSubmissionsCard";
 
 interface PlaygroundApp {
-  app: "examprep" | "file-analyser" | "finance";
+  app: "examprep" | "file-analyser" | "finance" | "india";
   label: string;
   sign_in: "account" | "code"; // account = shared Google sign-in (Access tab)
   code: string | null;
   trial_enabled: boolean;
+  trial_minutes: number | null; // null = no free trial
   updated_at: string | null;
   trials_active: number;
   trials_last_7_days: number;
@@ -49,6 +50,7 @@ const PATHS: Record<PlaygroundApp["app"], string> = {
   examprep: "/examprep",
   "file-analyser": "/file-analyser",
   finance: "/finance-advisor",
+  india: "/india/state/performance",
 };
 
 const api = {
@@ -59,17 +61,35 @@ const api = {
   resetTrial: (t: string, id: number) => panelRequest<null>("DELETE", `playground/trials/${id}/`, t),
 };
 
-/** An app on the shared Google sign-in: nothing to set here. */
-function AccountAppCard({ app }: { app: PlaygroundApp }) {
+/** An app on the shared Google sign-in: only its free minutes before sign-in (if it has them) are switched here. */
+function AccountAppCard({ app, onSaved }: { app: PlaygroundApp; onSaved: (a: PlaygroundApp) => void }) {
+  const { token, fail } = usePanel();
+  const [saving, setSaving] = useState(false);
+  const toggle = async (trial_enabled: boolean) => {
+    setSaving(true);
+    try {
+      onSaved(await api.update(token, app.app, { trial_enabled }));
+      toast.success(trial_enabled ? "Free minutes are on" : "Free minutes are off: sign-in is needed at once");
+    } catch (e) {
+      fail(e, "Save failed");
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <section className="flex flex-wrap items-center gap-3 rounded-2xl border-2 border-border bg-card px-5 py-4">
       <div className="min-w-0 flex-1">
         <h2 className="font-display text-xl font-bold">{app.label}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Google sign-in, no code and no free trial. Who may use it, and for how many minutes a day, is set in{" "}
+          {app.trial_minutes ? `${app.trial_minutes} minutes free per IP once a day, then Google sign-in.` : "Google sign-in, no code and no free trial."} Who may use it, and for how many minutes a day, is set in{" "}
           <Link to="/admin/access" className="font-medium text-primary hover:underline">Access</Link>.
         </p>
       </div>
+      {app.trial_minutes !== null && (
+        <label className="flex items-center gap-2 text-sm">
+          Free minutes <Switch checked={app.trial_enabled} disabled={saving} onCheckedChange={toggle} />
+        </label>
+      )}
       <a href={PATHS[app.app]} target="_blank" rel="noreferrer"
         className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
         {PATHS[app.app]} <ExternalLink size={13} />
@@ -343,7 +363,7 @@ export default function PlaygroundTab() {
         provider, key and model from the AI tab.
       </p>
       {data.apps.map((a) => (
-        a.sign_in === "account" ? <AccountAppCard key={a.app} app={a} /> : <AppCard key={a.app} app={a} onSaved={onSaved} />
+        a.sign_in === "account" ? <AccountAppCard key={a.app} app={a} onSaved={onSaved} /> : <AppCard key={a.app} app={a} onSaved={onSaved} />
       ))}
       <FinanceSubmissionsCard />
       <TrialsTable />

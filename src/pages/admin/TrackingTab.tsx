@@ -32,7 +32,9 @@ const systemOf = (v: Visitor) =>
 /** Make and model; empty for computers, whose browsers never tell. */
 const modelOf = (v: Visitor) => (v.device.os === "macOS" ? "" : [v.device.make, v.device.model].filter(Boolean).join(" "));
 const deviceOf = (v: Visitor) =>
-  v.device.type === "Script"
+  v.device.type === "Bot"
+    ? `Bot (${v.device.browser})`
+    : v.device.type === "Script"
     ? `Script (${v.device.browser})`
     : [modelOf(v), `${v.device.browser} on ${systemOf(v)}`, v.device.type].filter(Boolean).join(" · ");
 
@@ -353,7 +355,7 @@ function Detail({ id, onBack, onOpen }: { id: number; onBack: () => void; onOpen
       {v.related.length > 0 && (
         <Section title="Possibly the same person" icon={Fingerprint}>
           <p className="mb-3 text-sm text-muted-foreground">
-            These are hints, not proof: identical phones share a fingerprint, and a home, office or mobile network shares an IP.
+            A home, office or mobile network shares an IP, so this is a hint, not proof. Users with the same fingerprint are joined automatically, unless you gave them different aliases.
           </p>
           <ul className="divide-y divide-border">
             {v.related.map((r) => (

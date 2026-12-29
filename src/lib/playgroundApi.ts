@@ -6,9 +6,12 @@
  * or a free trial: 30 minutes per IP, then a 24-hour wait; that token is kept in localStorage per app.
  * Every call sends the token in the `token` header. A 401 means the session ended -> show the gate again.
  */
+import type { AccessUsage } from "./accessApi";
+
 const BASE: string = import.meta.env.VITE_API_BASE_URL; // e.g. http://localhost:8000/arp/
 
-export type PlaygroundAppId = "examprep" | "file-analyser" | "finance";
+/** "india" = India Index Comparison (lib/indiaApi): 5 free minutes, which its page starts by itself, then the shared Google sign-in. */
+export type PlaygroundAppId = "examprep" | "file-analyser" | "finance" | "india";
 export type SessionMode = "code" | "trial" | "account";
 
 /** Apps on the shared Google sign-in (no code, no trial). Must match the backend registry's "access_app". */
@@ -68,7 +71,7 @@ export function storeToken(app: PlaygroundAppId, token: string) {
 }
 
 // ---------------------------------------------------------------- transport
-async function parse<T>(resp: Response): Promise<T> {
+export async function parse<T>(resp: Response): Promise<T> {
   const json = await resp.json().catch(() => null);
   if (!resp.ok) {
     const msg = json?.messages?.[0] ?? json?.detail ?? `Request failed (${resp.status})`;
@@ -122,7 +125,7 @@ export const accessApi = {
   unlock: (app: PlaygroundAppId, code: string) => request<Session>("POST", `${app}/unlock/`, "", { code }),
   trial: (app: PlaygroundAppId) => request<Session>("POST", `${app}/trial/`),
   session: (app: PlaygroundAppId, token: string) =>
-    request<{ mode: SessionMode; expires_at: string | null }>("GET", `${app}/session/`, token),
+    request<{ mode: SessionMode; expires_at: string | null; usage: AccessUsage | null }>("GET", `${app}/session/`, token),
 };
 
 // ---------------------------------------------------------------- ExamPrep

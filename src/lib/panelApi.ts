@@ -105,7 +105,7 @@ export type Expiry = { mode: "never" } | { mode: "minutes"; minutes: number } | 
 
 export type StocksMarket = "US" | "CA" | "IN";
 
-export type AccessAppId = "stocks" | "factcheck" | "examprep" | "finance" | "file-analyser" | "resolver";
+export type AccessAppId = "stocks" | "factcheck" | "examprep" | "finance" | "file-analyser" | "resolver" | "india";
 
 /** Someone who signed in with Google (or was added by email first). Admin panel -> Access. */
 export interface AccessUser {
@@ -117,6 +117,7 @@ export interface AccessUser {
   apps: AccessAppId[];
   daily_minutes: number | null;    // null = unlimited
   usage: { limit_minutes: number | null; used_minutes: number; remaining_minutes: number | null; limit_reached: boolean; resets_at: string };
+  app_usage: Partial<Record<AccessAppId, AccessUser["usage"]>>;  // apps with a daily limit of their own
   note: string;
   /** Every app: given or not, and when that app's access ends (null = never). */
   app_access: { id: AccessAppId; label: string; enabled: boolean; expires_at: string | null; expired: boolean }[];
@@ -129,7 +130,8 @@ export interface AccessUser {
 }
 
 export interface AccessUsers {
-  apps: { id: AccessAppId; label: string; path: string }[];
+  /** own_minutes: default daily minutes of an app with its own limit; null = it shares the common one */
+  apps: { id: AccessAppId; label: string; path: string; own_minutes: number | null }[];
   default_daily_minutes: number;
   users: AccessUser[];
 }
@@ -137,6 +139,7 @@ export interface AccessUsers {
 export type AccessUserUpdate = Partial<{
   apps: AccessAppId[];
   daily_minutes: number | null;
+  app_minutes: Partial<Record<AccessAppId, number | null>>;
   note: string;
   blocked: boolean;
   /** Only the apps given change. */

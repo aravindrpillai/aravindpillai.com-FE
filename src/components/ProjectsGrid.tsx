@@ -8,10 +8,10 @@ import {
   useTransform,
   type Variants,
 } from "framer-motion";
-import { ArrowUpRight, FileSearch, GraduationCap, Landmark, LineChart, Wallet, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, FileSearch, GraduationCap, Landmark, LineChart, MapPinned, Wallet, type LucideIcon } from "lucide-react";
 
 /**
- * Project cards on the home page (inside the AI section): Chronicle, Stocks, FinanceAI, File Analyser and ExamPrep.
+ * Project cards on the home page (inside the AI section): Chronicle, India Index Comparison, Stocks, FinanceAI, File Analyser and ExamPrep.
  * Every card links to a route in this site and opens it in a new tab.
  */
 interface Project {
@@ -27,8 +27,6 @@ interface Project {
   /** Two HSL colours for the card's accent gradient. */
   from: string;
   to: string;
-  /** Spans both columns (featured). */
-  wide?: boolean;
 }
 
 export const PROJECTS: Project[] = [
@@ -42,7 +40,17 @@ export const PROJECTS: Project[] = [
     access: "Free to search",
     from: "35 85% 50%",
     to: "12 75% 55%",
-    wide: true,
+  },
+  {
+    title: "India Index Comparison",
+    tagline: "How does your state rank?",
+    description: "Compare Indian states across more than 100 indexes: education, jobs, health, governance, press freedom and more. Colour-coded, with the source of each ranking.",
+    tags: ["States", "100+ indexes", "Rankings", "Sources"],
+    icon: MapPinned,
+    href: "/india/state/performance",
+    access: "5 min free, then Google",
+    from: "28 90% 52%",
+    to: "145 60% 38%",
   },
   {
     title: "Stocks",
@@ -215,7 +223,7 @@ function ProjectCard({ project, index }: { project: Project; index: number }) {
   );
 
   return (
-    <motion.li variants={card} className={`h-full list-none ${project.wide ? "md:col-span-2" : ""}`}>
+    <motion.li variants={card} className="h-full list-none">
       <a
         href={project.href}
         target="_blank"

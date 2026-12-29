@@ -33,6 +33,7 @@ import ChronicleItem from "./pages/chronicle/ItemPage";
 import ChronicleEntity from "./pages/chronicle/EntityPage";
 import ChronicleInbox from "./pages/chronicle/InboxPage";
 import GoogleCallbackPage from "./pages/auth/GoogleCallbackPage";
+import StatePerformance from "./pages/india/StatePerformance";
 import VisitReporter from "./components/VisitReporter";
 
 // Resolver (AI conflict resolution) is DISABLED for now (code kept in src/pages/resolver).
@@ -107,6 +108,9 @@ const App = () => (
             <Route path="questions/:sessionId" element={<FinanceQuestions />} />
             <Route path="summary/:sessionId" element={<FinanceSummary />} />
           </Route>
+
+          {/* India Index Comparison: state rankings. 5 minutes free per IP, then Google sign-in. Backend: `india` app */}
+          <Route path="/india/state/performance" element={<StatePerformance />} />
 
           {/* Chronicle: fact-checked archive of religion / politics / history with Google-style search.
               Search is public; /chronicle/inbox (uploads, review, costs) uses the admin panel password.

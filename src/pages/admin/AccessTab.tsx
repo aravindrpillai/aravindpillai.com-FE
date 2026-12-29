@@ -268,6 +268,7 @@ function EditUserDialog({ user, apps, onClose, onSaved }: {
   const [rows, setRows] = useState<AppRows>({});
   const [before, setBefore] = useState<AppRows>({});
   const [limit, setLimit] = useState<LimitState>({ unlimited: false, minutes: "30" });
+  const [own, setOwn] = useState<Partial<Record<AccessAppId, LimitState>>>({});  // apps with their own limit
   const [blocked, setBlocked] = useState(false);
   const [owner, setOwner] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -278,6 +279,10 @@ function EditUserDialog({ user, apps, onClose, onSaved }: {
     setRows(r);
     setBefore(r);
     setLimit({ unlimited: user.daily_minutes === null, minutes: String(user.daily_minutes ?? 30) });
+    setOwn(Object.fromEntries(apps.filter((a) => user.app_usage[a.id]).map((a) => {
+      const m = user.app_usage[a.id]!.limit_minutes;
+      return [a.id, { unlimited: m === null, minutes: String(m ?? a.own_minutes ?? 20) }];
+    })));
     setBlocked(user.blocked);
     setOwner(!!user.stocks?.is_owner);
   }, [user, apps]);
@@ -286,11 +291,17 @@ function EditUserDialog({ user, apps, onClose, onSaved }: {
     if (!user) return;
     const minutes = toMinutes(limit);
     if (minutes === "invalid") return toast.error("Daily minutes must be 0 to 1440");
+    const app_minutes: AccessUserUpdate["app_minutes"] = {};
+    for (const [id, state] of Object.entries(own) as [AccessAppId, LimitState][]) {
+      const m = toMinutes(state);
+      if (m === "invalid") return toast.error("Daily minutes must be 0 to 1440");
+      if (m !== user.app_usage[id]?.limit_minutes) app_minutes[id] = m;  // unchanged: keeps following the default
+    }
     const access = toUpdate(rows, before);
     if (typeof access === "string") return toast.error(access);
     setBusy(true);
     try {
-      const body: AccessUserUpdate = { ...access, daily_minutes: minutes, blocked };
+      const body: AccessUserUpdate = { ...access, daily_minutes: minutes, app_minutes, blocked };
       if (rows.stocks?.on || user.stocks) body.stocks = { is_owner: owner };
       onSaved(await panelApi.updateAccessUser(token, user.id, body));
       toast.success("Saved");
@@ -315,9 +326,15 @@ function EditUserDialog({ user, apps, onClose, onSaved }: {
             <AppAccessEditor apps={apps} rows={rows} onChange={setRows} />
           </div>
           <div className="space-y-2">
-            <Label>Daily limit (shared by all their apps)</Label>
+            <Label>Daily limit (shared by their apps)</Label>
             <LimitPicker value={limit} onChange={setLimit} />
           </div>
+          {apps.filter((a) => rows[a.id]?.on && own[a.id]).map((a) => (
+            <div key={a.id} className="space-y-2">
+              <Label>Daily limit for {a.label} (counted separately)</Label>
+              <LimitPicker value={own[a.id]!} onChange={(v) => setOwn((o) => ({ ...o, [a.id]: v }))} />
+            </div>
+          ))}
           {rows.stocks?.on && <OwnerSwitch value={owner} onChange={setOwner} />}
         </div>
         <DialogFooter>
@@ -351,17 +368,17 @@ function AppsCell({ u }: { u: AccessUser }) {
   );
 }
 
-function UsageCell({ u }: { u: AccessUser }) {
-  const { used_minutes: used, limit_minutes: limit } = u.usage;
+function UsageCell({ usage }: { usage: AccessUser["usage"] }) {
+  const { used_minutes: used, limit_minutes: limit } = usage;
   if (limit === null) return <span className="text-muted-foreground">{minutesText(used)} · no limit</span>;
   const pct = limit === 0 ? 100 : Math.min(100, Math.round((used / limit) * 100));
   return (
     <div className="min-w-[8rem]">
-      <div className={`text-sm ${u.usage.limit_reached ? "font-medium text-amber-700" : ""}`}>
+      <div className={`text-sm ${usage.limit_reached ? "font-medium text-amber-700" : ""}`}>
         {minutesText(used)} / {minutesText(limit)}
       </div>
       <div className="mt-1 h-1.5 w-full rounded-full bg-muted">
-        <div className={`h-1.5 rounded-full ${u.usage.limit_reached ? "bg-amber-500" : "bg-primary"}`} style={{ width: `${pct}%` }} />
+        <div className={`h-1.5 rounded-full ${usage.limit_reached ? "bg-amber-500" : "bg-primary"}`} style={{ width: `${pct}%` }} />
       </div>
     </div>
   );
@@ -431,7 +448,9 @@ export default function AccessTab() {
           People sign in with Google on Stocks, Fact Check, Exam Prep and Resolver. Anyone with a Google account is added
           here on first sign-in with every app and{" "}
           <strong className="text-foreground">{minutesText(data?.default_daily_minutes ?? 30)} a day</strong>, shared by the apps
-          (resets at midnight UTC). Use Edit to set each app's expiry or the daily limit, or Block to shut someone out.
+          (resets at midnight UTC).{" "}
+          {apps.filter((a) => a.own_minutes !== null).map((a) => `${a.label} has its own ${minutesText(a.own_minutes!)} a day. `)}
+          Use Edit to set each app's expiry or the daily limit, or Block to shut someone out.
           QuickChat and Anonymous are separate.
         </p>
         <div className="flex gap-2">
@@ -506,7 +525,15 @@ export default function AccessTab() {
                     </div>
                   </td>
                   <td className="px-4 py-3"><AppsCell u={u} /></td>
-                  <td className="px-4 py-3"><UsageCell u={u} /></td>
+                  <td className="space-y-2 px-4 py-3">
+                    <UsageCell usage={u.usage} />
+                    {apps.filter((a) => u.app_usage[a.id]).map((a) => (
+                      <div key={a.id}>
+                        <div className="text-xs text-muted-foreground">{a.label}</div>
+                        <UsageCell usage={u.app_usage[a.id]!} />
+                      </div>
+                    ))}
+                  </td>
                   <td className="whitespace-nowrap px-4 py-3 text-muted-foreground" title={fmtDate(u.last_login_at)}>
                     {u.last_login_at ? relative(u.last_login_at) : "—"}
                   </td>
@@ -520,7 +547,7 @@ export default function AccessTab() {
                       <Ban size={16} />
                     </Button>
                     <Button variant="ghost" size="icon" className="rounded-xl" title="Reset today's minutes"
-                      disabled={u.usage.used_minutes === 0}
+                      disabled={u.usage.used_minutes === 0 && Object.values(u.app_usage).every((x) => x.used_minutes === 0)}
                       onClick={() => act(u, { reset_usage: true }, `${u.email}: today's minutes reset`)}>
                       <RotateCcw size={16} />
                     </Button>

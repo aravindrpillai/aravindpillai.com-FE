@@ -17,7 +17,7 @@ const STORE_KEY = "arp_access_session";
 const STATE_KEY = "arp_google_signin";
 export const GOOGLE_CALLBACK_PATH = "/auth/google/callback";
 
-export type AccessAppId = "stocks" | "factcheck" | "examprep" | "finance" | "file-analyser" | "resolver";
+export type AccessAppId = "stocks" | "factcheck" | "examprep" | "finance" | "file-analyser" | "resolver" | "india";
 
 export interface AccessUsage {
   limit_minutes: number | null; // null = unlimited
@@ -34,6 +34,8 @@ export interface AccessUser {
   /** The apps usable right now (ticked by the admin and not expired), each with its own expiry. */
   apps: { id: AccessAppId; label: string; path: string; expires_at: string | null }[];
   usage: AccessUsage;
+  /** Apps with a daily limit of their own (not part of `usage`). */
+  app_usage?: Partial<Record<AccessAppId, AccessUsage>>;
 }
 
 export interface AccessSession {
@@ -74,6 +76,9 @@ export function storeAccess(session: AccessSession | null) {
     /* storage unavailable */
   }
 }
+
+/** Today's minutes that count for this app: its own, or the ones shared by the apps. */
+export const usageFor = (app: AccessAppId, user: AccessUser): AccessUsage => user.app_usage?.[app] ?? user.usage;
 
 /** True when the saved session lists this app. The backend still decides on every request. */
 export function hasApp(app: AccessAppId, session: AccessSession | null = readAccess()): boolean {

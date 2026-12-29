@@ -6,7 +6,6 @@ import { Menu, X } from "lucide-react";
 const LINKS = [
   { href: "#about", label: "About" },
   { href: "#playground", label: "Playground" },
-  { href: "/chronicle", label: "Chronicle" }, // fact-checked search (pages/chronicle)
   { href: "#contact", label: "Contact" },
 ];
 

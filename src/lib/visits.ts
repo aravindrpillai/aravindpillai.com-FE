@@ -2,7 +2,7 @@
  * Visitor log client: reports each page opened to the backend (arp/visits/), shown in admin panel -> Tracking.
  *
  * The visitor id is an HttpOnly cookie set by the server. A copy in localStorage restores it if only the
- * cookies are cleared. The fingerprint is just a hint for the admin that two visitors may be one device.
+ * cookies are cleared. Without either, the server recognises a returning device by its fingerprint.
  */
 import { readPanelToken } from "./panelApi";
 
