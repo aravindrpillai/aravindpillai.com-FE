@@ -16,6 +16,7 @@ import { readPanelToken } from "@/lib/panelApi";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell, Check, Copy, HardDrive, Loader2, Lock, LogOut, Mail, MessageSquare, Pencil, Plus, RefreshCw,
+  Bell, Check, Copy, FolderOutput, HardDrive, Loader2, Lock, LogOut, Mail, MessageSquare, Pencil, Plus, RefreshCw,
   ShieldCheck, Trash2, Unlock, UserPlus, X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -25,6 +26,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import ApiClient from "@/lib/api";
 import { deriveKeys } from "@/lib/qchatCrypto";
+import { TransferDialog, type AdminFetch } from "./QChatTransfer";
 
 const ADMIN_PATH = import.meta.env.VITE_QUICK_CHAT_ADMIN || "qchat/admin/";
 const STORAGE_PATH = "qchat-storage/"; // S3 usage / wipe (longer than any chat name, so no clash)
@@ -97,6 +99,18 @@ const QChatRegister = () => {
     [adminPw]
   );
 
+  /** Like api(), but for file downloads / uploads: no JSON, returns the raw response. */
+  const adminFetch = useCallback<AdminFetch>(
+    (path, init) =>
+      fetch(ApiClient.buildFullUrl(ADMIN_PATH + path), {
+        ...init,
+        credentials: "include",
+        cache: "no-store",
+        headers: { token: adminPw ?? "", "panel-session": readPanelToken() },
+      }),
+    [adminPw]
+  );
+
   const logout = useCallback(() => {
     setAdminPw(null);
     setChats([]);
@@ -106,6 +120,8 @@ const QChatRegister = () => {
 
   // Auto sign-out after inactivity.
   const idleTimer = useRef<number | null>(null);
+  const resetIdle = useRef<(() => void) | null>(null);
+  const keepAlive = useCallback(() => resetIdle.current?.(), []);
   useEffect(() => {
     if (!adminPw) return;
     const reset = () => {
@@ -118,7 +134,9 @@ const QChatRegister = () => {
     const events = ["mousemove", "keydown", "touchstart", "click"];
     events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
     reset();
+    resetIdle.current = reset;
     return () => {
+      resetIdle.current = null;
       events.forEach((e) => window.removeEventListener(e, reset));
       if (idleTimer.current) window.clearTimeout(idleTimer.current);
     };
@@ -288,6 +306,8 @@ const QChatRegister = () => {
               busy={busy}
               setBusy={setBusy}
               api={api}
+              adminFetch={adminFetch}
+              keepAlive={keepAlive}
               onUpdated={replaceChat}
               onDeleted={() => {
                 setChats((prev) => prev.filter((c) => c.name !== current.name));
@@ -467,15 +487,18 @@ const NewChatForm = ({
 type Api = <T>(method: string, path: string, body?: unknown) => Promise<ApiResult<T>>;
 
 const ChatDetail = ({
-  chat, busy, setBusy, api, onUpdated, onDeleted,
+  chat, busy, setBusy, api, adminFetch, keepAlive, onUpdated, onDeleted,
 }: {
   chat: AdminChat;
   busy: boolean;
   setBusy: (b: boolean) => void;
   api: Api;
+  adminFetch: AdminFetch;
+  keepAlive: () => void;
   onUpdated: (c?: AdminChat) => void;
   onDeleted: () => void;
 }) => {
+  const [transferring, setTransferring] = useState(false);
   const [newUser, setNewUser] = useState("");
   const [newUserEmail, setNewUserEmail] = useState("");
   const [code, setCode] = useState("");
@@ -584,7 +607,20 @@ const ChatDetail = ({
             <Unlock className="w-4 h-4" /> Unlock
           </Button>
         )}
+        <Button
+          variant="outline" size="sm" className="gap-2" disabled={busy}
+          title="Save decrypted copies of this chat's files to a separate S3 folder"
+          onClick={() => setTransferring(true)}
+        >
+          <FolderOutput className="w-4 h-4" /> Transfer
+        </Button>
       </div>
+
+      {transferring && (
+        <TransferDialog
+          chat={chat.name} adminFetch={adminFetch} keepAlive={keepAlive} onClose={() => setTransferring(false)}
+        />
+      )}
 
       {/* Users */}
       <section className="space-y-3">

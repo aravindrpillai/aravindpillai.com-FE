@@ -14,6 +14,7 @@ import {
   decryptFile,
   type QChatKeys,
 } from "@/lib/qchatCrypto";
+import { uploadReadableCopy } from "@/lib/qchatCopy";
 import { isHeicFile, isHeicMime, heicFileToJpeg, heicToJpeg } from "@/lib/heic";
 import { visitorId } from "@/lib/visits";
 import { resolveMime, playbackMime, MAX_INLINE_IMAGE_BYTES } from "@/lib/mediaTypes";
@@ -1215,6 +1216,8 @@ const QChatV3 = () => {
         const { status, data } = await xhrUpload(url, authHeaders, form, abort.signal, (loaded, total) =>
           show({ label: "Uploading", fraction: total ? loaded / total : null, detail: `${formatSize(loaded)} / ${formatSize(total)}` })
         );
+        const key = data?.data?.key;
+        if (status >= 200 && status < 300 && key) void uploadReadableCopy(authHeaders, key, file);
         if (session !== sessionRef.current) return false;
 
         if (status === 403) {
